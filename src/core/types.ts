@@ -126,8 +126,30 @@ export interface SimpleDefine {
   readonly conditional: boolean;
 }
 
+export interface DtProperty {
+  readonly name: string;
+  /** From the name to the `;`. */
+  readonly range: SourceRange;
+  /** Text after `=` with comments and directives blanked, or null for a boolean property. */
+  readonly value: { readonly text: string; readonly start: number } | null;
+}
+
+/** A devicetree node in active code. */
+export interface DtNode {
+  /** Node name, or `&label` when a node is extended by reference. */
+  readonly name: string;
+  readonly labels: readonly string[];
+  readonly range: SourceRange;
+  /** Position in `KeymapDocument.nodes`, or null at the top level. */
+  readonly parent: number | null;
+  readonly properties: readonly DtProperty[];
+}
+
 export interface KeymapDocument {
   readonly source: string;
+  readonly nodes: readonly DtNode[];
+  /** Every preprocessor directive, including function-like `#define`s. */
+  readonly directives: readonly SourceRange[];
   readonly layers: readonly Layer[];
   readonly defines: readonly SimpleDefine[];
   readonly diagnostics: readonly Diagnostic[];

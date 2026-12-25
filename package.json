@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "corpus": "vitest run test/corpus-summary.test.ts --reporter=verbose",
-    "lint": "oxlint --deny-warnings src test vite.config.ts",
+    "generate": "node scripts/generate-zmk-data.ts",
+    "lint": "oxlint --deny-warnings src test scripts vite.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

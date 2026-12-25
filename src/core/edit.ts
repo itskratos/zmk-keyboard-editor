@@ -35,7 +35,7 @@ export interface BindingTarget {
   readonly binding: number;
 }
 
-const failure = (code: EditErrorCode, message: string): EditResult => ({
+export const failure = (code: EditErrorCode, message: string): EditResult => ({
   ok: false,
   error: { code, message },
 });
@@ -97,20 +97,25 @@ export function applyEdits(
     : { ok: true, document: after, edits: sorted };
 }
 
-/** Replace a whole binding, e.g. `&kp A` by `&lt 1 SPACE`. */
+/**
+ * Replace a whole binding, e.g. `&kp A` by `&lt 1 SPACE`. With `keepColumns`,
+ * the spaces after it grow or shrink so that the next binding stays in place.
+ */
 export function replaceBinding(
   parser: KeymapParser,
   document: KeymapDocument,
   target: BindingTarget,
   newText: string,
+  options: { readonly keepColumns?: boolean } = {},
 ): EditResult {
   const found = findBinding(document, target);
   if ('ok' in found) return found;
   const { binding } = found;
+  const edits = bindingEdits(document, binding, newText);
   return applyEdits(
     parser,
     document,
-    bindingEdits(document, binding, newText),
+    options.keepColumns ? [...edits, ...columnEdit(document, binding, newText)] : edits,
     onlyBindingChanged(target, newText),
   );
 }
@@ -206,6 +211,14 @@ function bindingEdits(document: KeymapDocument, binding: Binding, newText: strin
     position = comment.end;
   }
   return edits;
+}
+
+function columnEdit(document: KeymapDocument, binding: Binding, newText: string): TextEdit[] {
+  const { end } = binding.range;
+  const spaces = /^ +(?=[^\s/>])/.exec(document.source.slice(end, end + 200))?.[0].length;
+  if (spaces === undefined || newText.includes('\n') || binding.text.includes('\n')) return [];
+  const wanted = Math.max(1, spaces + binding.text.length - newText.length);
+  return wanted === spaces ? [] : [{ start: end, end: end + spaces, newText: ' '.repeat(wanted) }];
 }
 
 /** The parts of a binding that matter for comparison, i.e. everything but offsets. */

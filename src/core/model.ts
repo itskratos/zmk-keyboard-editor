@@ -5,6 +5,8 @@ import { contains, createPositionLookup, overlaps } from './text';
 import type {
   BindingList,
   Diagnostic,
+  DtNode,
+  DtProperty,
   KeymapDocument,
   Layer,
   ReadOnlyReason,
@@ -446,6 +448,8 @@ export function buildDocument(source: string, pre: Preprocessed, tree: Tree): Ke
   diagnostics.sort((a, b) => a.range.start - b.range.start);
   return {
     source,
+    nodes: collectNodes(root, pre.masked),
+    directives: pre.directives,
     layers: builtLayers,
     defines: pre.definitions
       .filter((definition) => definition.params === null)
@@ -460,6 +464,39 @@ export function buildDocument(source: string, pre: Preprocessed, tree: Tree): Ke
     ],
     tokens,
   };
+}
+
+function collectNodes(root: Node, masked: string): DtNode[] {
+  const nodes: DtNode[] = [];
+  const visit = (parent: Node, parentPosition: number | null): void => {
+    for (const child of membersOf(parent)) {
+      if (child.type === 'omit_if_no_ref') visit(child, parentPosition);
+      if (child.type !== 'node') continue;
+      const properties: DtProperty[] = membersOf(child)
+        .filter((member) => member.type === 'property')
+        .map((member) => {
+          const range = rangeOf(member);
+          const equals = member.children.find((part) => part?.type === '=');
+          return {
+            name: nameOf(member)?.text ?? '',
+            range,
+            value: equals
+              ? { text: masked.slice(equals.endIndex, range.end).replace(/;$/, ''), start: equals.endIndex }
+              : null,
+          };
+        });
+      nodes.push({
+        name: (nameOf(child)?.text ?? '').replace(/\s/g, ''),
+        labels: labelsOf(child),
+        range: rangeOf(child),
+        parent: parentPosition,
+        properties,
+      });
+      visit(child, nodes.length - 1);
+    }
+  };
+  visit(root, null);
+  return nodes;
 }
 
 /** Apply devicetree's "last definition wins" rule across all bodies of a layer. */

@@ -1,0 +1,377 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  addLayer,
+  deleteLayer,
+  type EditResult,
+  ensureIncludes,
+  findLayerReferences,
+  type KeymapDocument,
+  type KeymapParser,
+  type Layout,
+  layoutFromText,
+  moveLayer,
+  parseLayoutFile,
+  planLayerDeletion,
+  renameLayer,
+  replaceBinding,
+  resolveBehaviors,
+} from '../core';
+import { BUILTIN_BEHAVIORS, isKnownKeyboard, type LayoutOption, layoutsFor } from '../data';
+import { openFile, type OpenedFile, saveToFile } from '../editor/files';
+import { generateFiles } from '../editor/generate';
+import { labelContext } from '../editor/labels';
+import { BindingEditor, type NewBinding } from './BindingEditor';
+import { Keyboard } from './Keyboard';
+import { DeleteLayerDialog, LayerNameDialog } from './LayerDialogs';
+import { Review, type ReviewMode } from './Review';
+import type { Source } from './Welcome';
+
+type OpenDialog =
+  | { type: 'key'; binding: number }
+  | { type: 'add' | 'duplicate' | 'rename' | 'delete' }
+  | { type: 'review'; mode: ReviewMode };
+
+interface History {
+  readonly documents: readonly KeymapDocument[];
+  readonly position: number;
+}
+
+const FROM_TEXT = 'from-text';
+
+/** Arrange keys like the text of the first layer that can be read. */
+function textLayout(document: KeymapDocument): Layout {
+  const items = document.layers.find((layer) => layer.bindings?.certain)?.bindings?.items ?? [];
+  return layoutFromText(
+    items.map(({ range }) => {
+      const before = document.source.slice(0, range.start).split('\n');
+      return { line: before.length, column: before.at(-1)!.replace(/^.*</, '').length };
+    }),
+  );
+}
+
+export function Editor({
+  parser,
+  file,
+  source,
+  onClose,
+}: {
+  readonly parser: KeymapParser;
+  readonly file: OpenedFile;
+  readonly source: Source;
+  readonly onClose: () => void;
+}) {
+  const [history, setHistory] = useState<History>(() => ({ documents: [parser.parse(file.text)], position: 0 }));
+  /** What the file on disk contains, as far as we know. */
+  const [saved, setSaved] = useState(file.text);
+  /** Last version the user downloaded or copied. The diff still starts from the original. */
+  const [exported, setExported] = useState<string | null>(null);
+  const [selected, setSelected] = useState(0);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const [loadedLayouts, setLoadedLayouts] = useState<readonly LayoutOption[]>([]);
+  const [layoutId, setLayoutId] = useState<string | null>(null);
+
+  const document = history.documents[history.position]!;
+  const behaviors = useMemo(() => resolveBehaviors(document, BUILTIN_BEHAVIORS), [document]);
+  const context = useMemo(() => labelContext(document, behaviors), [document, behaviors]);
+  const files = useMemo(
+    () => generateFiles({ name: file.name, original: saved, text: document.source }),
+    [file.name, saved, document],
+  );
+  const changed = document.source !== saved;
+  const dirty = changed && document.source !== exported;
+  const position = Math.min(selected, document.layers.length - 1);
+  const layer = document.layers[position];
+  const keyCount = document.layers.find((l) => l.bindings?.certain)?.bindings?.items.length ?? 0;
+
+  const layouts = useMemo(() => {
+    const known = layoutsFor(file.name, keyCount);
+    const text: LayoutOption = { id: FROM_TEXT, ...textLayout(document) };
+    // Only trust ZMK's layouts by default if the file is named after that keyboard.
+    return [...loadedLayouts, ...(isKnownKeyboard(file.name) ? [...known, text] : [text, ...known])];
+  }, [file.name, keyCount, document, loadedLayouts]);
+  const layout = layouts.find(({ id }) => id === layoutId) ?? layouts[0]!;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent): void => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const step = useCallback((by: number) => {
+    setMessage(null);
+    setHistory((h) => (h.documents[h.position + by] ? { ...h, position: h.position + by } : h));
+  }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const typing = event.target instanceof HTMLElement && event.target.matches('input, textarea, select');
+      if (dialog || typing || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      event.preventDefault();
+      step(key === 'y' || event.shiftKey ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dialog, step]);
+
+  /** Record a successful edit as one undo step. Returns an error message otherwise. */
+  const commit = (result: EditResult, select = position): string | null => {
+    if (!result.ok) return result.error.message;
+    setHistory(({ documents, position: at }) => ({
+      documents: [...documents.slice(0, at + 1), result.document],
+      position: at + 1,
+    }));
+    setSelected(select);
+    setDialog(null);
+    setMessage(null);
+    return null;
+  };
+
+  const applyBinding = (binding: number, { text, kinds }: NewBinding): string | null => {
+    const prepared = ensureIncludes(parser, document, kinds);
+    if (!prepared.ok) return prepared.error.message;
+    return commit(replaceBinding(parser, prepared.document, { layer: position, binding }, text, { keepColumns: true }));
+  };
+
+  const move = (by: number): void => {
+    const error = commit(moveLayer(parser, document, behaviors, position, position + by), position + by);
+    const { cautions } = findLayerReferences(document, behaviors);
+    if (error !== null) setMessage({ error: true, text: error });
+    else if (cautions.length > 0) setMessage({ error: false, text: `Layer moved. Please check: ${cautions.join('. ')}.` });
+  };
+
+  const loadLayout = async (): Promise<void> => {
+    try {
+      const opened = await openFile(['.json', '.dtsi', '.overlay', '.dts'], false);
+      if (!opened) return;
+      const found = parseLayoutFile(opened.text).map((l) => ({
+        ...l,
+        id: `${opened.name}/${l.id}`,
+        name: `${opened.name}: ${l.name}`,
+      }));
+      const best = found.find((l) => l.keys.length === keyCount) ?? found[0]!;
+      setLoadedLayouts(found);
+      setLayoutId(best.id);
+      setMessage(null);
+    } catch (error) {
+      setMessage({ error: true, text: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  const close = (): void => {
+    // eslint-disable-next-line no-alert
+    if (!dirty || window.confirm('Discard your unsaved changes?')) onClose();
+  };
+  const closeDialog = (): void => setDialog(null);
+  const layerName = layer ? (layer.displayName ?? layer.name) : '';
+  const problems = document.diagnostics.filter(({ severity }) => severity !== 'info');
+  const notes = document.diagnostics.filter(({ code }) => code === 'uninspected-include');
+  const bindings = layer?.bindings;
+  const selectedBinding = dialog?.type === 'key' ? bindings?.items[dialog.binding] : undefined;
+
+  return (
+    <>
+      <header className="toolbar">
+        <button type="button" onClick={close}>
+          Close
+        </button>
+        <strong className="name">
+          {file.name}
+          {dirty && <span className="muted"> (unsaved changes)</span>}
+        </strong>
+        <button type="button" disabled={history.position === 0} onClick={() => step(-1)}>
+          Undo
+        </button>
+        <button type="button" disabled={history.position === history.documents.length - 1} onClick={() => step(1)}>
+          Redo
+        </button>
+        <button type="button" onClick={() => setDialog({ type: 'review', mode: 'generate' })}>
+          Generate files
+        </button>
+        <button type="button" className="primary" disabled={!changed} onClick={() => setDialog({ type: 'review', mode: 'save' })}>
+          Save…
+        </button>
+      </header>
+
+      <main className="editor">
+        <nav aria-label="Layers">
+          <ol>
+            {document.layers.map(({ name, displayName, index, editable }, i) => (
+              <li key={name}>
+                <button type="button" aria-current={i === position} onClick={() => setSelected(i)}>
+                  <span className="number">{index ?? '?'}</span> {displayName ?? name}
+                  {!editable && <span className="muted"> (read-only)</span>}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {layer && (
+            <button type="button" onClick={() => setDialog({ type: 'add' })}>
+              Add layer
+            </button>
+          )}
+        </nav>
+
+        <div className="content">
+          {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+          {layer && (
+            <>
+              <div className="layer-header">
+                <h1>{layerName}</h1>
+                <button type="button" disabled={!layer.editable} onClick={() => setDialog({ type: 'rename' })}>
+                  Rename
+                </button>
+                <button type="button" onClick={() => setDialog({ type: 'duplicate' })}>
+                  Duplicate
+                </button>
+                <button type="button" disabled={position === 0} onClick={() => move(-1)}>
+                  Move up
+                </button>
+                <button type="button" disabled={position === document.layers.length - 1} onClick={() => move(1)}>
+                  Move down
+                </button>
+                <button type="button" onClick={() => setDialog({ type: 'delete' })}>
+                  Delete
+                </button>
+              </div>
+              {!layer.editable && (
+                <div className="notice">
+                  This layer is read-only and will be kept exactly as it is:
+                  <ul>
+                    {[...new Set(layer.readOnlyReasons.map((reason) => reason.message))].map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {bindings?.certain ? (
+                <>
+                  <Keyboard
+                    layout={layout}
+                    bindings={bindings.items}
+                    context={context}
+                    editable={layer.editable}
+                    onSelect={(binding) => setDialog({ type: 'key', binding })}
+                  />
+                  {bindings.items.length !== layout.keys.length && (
+                    <p className="notice">
+                      This layer has {bindings.items.length} bindings, but the layout has {layout.keys.length} keys. Choose
+                      another layout if keys appear in the wrong place.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <pre className="code">
+                  {bindings ? document.source.slice(bindings.range.start, bindings.range.end) : 'This layer has no bindings.'}
+                </pre>
+              )}
+              <div className="layout-choice">
+                <label>
+                  Keyboard layout{' '}
+                  <select value={layout.id} onChange={(event) => setLayoutId(event.target.value)}>
+                    {layouts.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" onClick={() => void loadLayout()}>
+                  Load layout file…
+                </button>
+              </div>
+              {layer.sensorBindings && layer.sensorBindings.items.length > 0 && (
+                <p className="muted">
+                  Encoders (not editable yet): <code>{layer.sensorBindings.items.map((item) => item.text).join('  ')}</code>
+                </p>
+              )}
+            </>
+          )}
+          {(problems.length > 0 || notes.length > 0) && (
+            <details open={!layer}>
+              <summary>
+                {problems.length + notes.length} {problems.length + notes.length === 1 ? 'note' : 'notes'} about this file
+              </summary>
+              <ul>
+                {notes.map(({ message: text, range }) => (
+                  <li key={range.start}>
+                    {text}. If it defines layers, the layer numbers shown here are wrong.
+                  </li>
+                ))}
+                {problems.map(({ code, message: text, position: at, range, layer: name }) => (
+                  <li key={`${code}:${range.start}:${range.end}:${name}:${text}`}>
+                    Line {at.line}: {text}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      </main>
+
+      {dialog?.type === 'key' && selectedBinding && (
+        <BindingEditor
+          binding={selectedBinding}
+          position={dialog.binding}
+          context={context}
+          onApply={(binding) => applyBinding(dialog.binding, binding)}
+          onClose={closeDialog}
+        />
+      )}
+      {(dialog?.type === 'add' || dialog?.type === 'duplicate') && (
+        <LayerNameDialog
+          title={dialog.type === 'add' ? 'Add layer' : `Duplicate ${layerName}`}
+          action="Add layer"
+          initial={dialog.type === 'add' ? '' : `${layerName} copy`}
+          onSubmit={(name) =>
+            commit(
+              addLayer(parser, document, name, dialog.type === 'add' ? undefined : position),
+              document.layers.length,
+            )
+          }
+          onClose={closeDialog}
+        />
+      )}
+      {dialog?.type === 'rename' && (
+        <LayerNameDialog
+          title={`Rename ${layerName}`}
+          action="Rename"
+          initial={layerName}
+          onSubmit={(name) => commit(renameLayer(parser, document, position, name))}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog?.type === 'delete' && layer && (
+        <DeleteLayerDialog
+          document={document}
+          position={position}
+          plan={planLayerDeletion(document, behaviors, position)}
+          onConfirm={() => commit(deleteLayer(parser, document, behaviors, position), Math.max(0, position - 1))}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog?.type === 'review' && (
+        <Review
+          mode={dialog.mode}
+          files={files}
+          onSave={
+            source === 'file' && file.handle
+              ? async () => {
+                  await saveToFile(file.handle!, saved, files[0]!.text);
+                  setSaved(files[0]!.text);
+                  setMessage({ error: false, text: `Saved ${file.name}.` });
+                }
+              : undefined
+          }
+          onExported={() => {
+            // With a file on disk, only writing to it counts as saved.
+            if (!file.handle) setExported(document.source);
+          }}
+          onClose={closeDialog}
+        />
+      )}
+    </>
+  );
+}

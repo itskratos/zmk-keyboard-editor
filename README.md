@@ -4,9 +4,24 @@ A keymap editor for [ZMK](https://zmk.dev) that runs entirely in the browser: no
 server, no accounts, no analytics. It can be run locally or hosted as static
 files, for example on GitHub Pages.
 
-**Current state: foundation only.** The parser and the code that saves minimal
-edits exist. The page is a bare test page (paste a keymap, inspect it, change
-one binding), not yet an editor.
+**Current state: first usable version.** You can open a keymap (file, pasted text
+or a demo), edit keys, manage layers, and save or export the result. Editing
+combos, macros, behaviors, conditional layers and encoders, and GitHub sync, are
+not there yet; that content is kept as it is.
+
+## Using it
+
+- **Sources.** Chrome and Edge can save straight back to the opened file. Other
+  browsers download the result. A file that another program changed in the
+  meantime is not overwritten.
+- **Layouts.** If the file is named after a keyboard in ZMK (`corne.keymap`), its
+  physical layout is used. Otherwise keys are arranged like the keymap's text;
+  choose another layout or load one from an `info.json`, or from a devicetree file
+  with a `zmk,physical-layout` or `zmk,matrix-transform`.
+- **Layers.** Moving or deleting a layer renumbers every reference to it in the
+  file (keys, combos, conditional layers, macros and `#define`s). If that cannot
+  be done reliably, the operation is refused with a reason.
+- **Generate files** shows exactly what saving would write, without writing it.
 
 ## Commands
 
@@ -22,6 +37,7 @@ Requires Node 22.12 or later.
 | `npm run corpus`    | Print how many of ZMK's own keymaps are editable, and why not |
 | `npm run lint`      | Lint                                                         |
 | `npm run typecheck` | Type-check                                                   |
+| `npm run generate -- <zmk>` | Rebuild `src/data/zmk-data.json` from a ZMK checkout |
 
 The build uses relative URLs, so `dist/` works under any path. Set `BASE_PATH`
 to force an absolute one. It must be served over HTTP; opening `index.html`
@@ -29,6 +45,19 @@ from disk does not work.
 
 To run the corpus tests on more files, list them separated by colons:
 `EXTRA_KEYMAPS=/path/to/my.keymap npm test`.
+
+## GitHub Pages
+
+`.github/workflows/pages.yml` tests, builds and deploys on every push to `main`.
+In the repository settings, set Pages > Source to "GitHub Actions" once.
+
+## Code outside the core
+
+- **`src/data`**: keycodes, behaviors and layouts generated from ZMK, and the
+  commands of behaviors such as `&bt`.
+- **`src/editor`**: key labels, file access, diff and zip. `generate.ts` is the one
+  place that decides which files are written.
+- **`src/ui`**: React components.
 
 ## Core module (`src/core`)
 
@@ -53,6 +82,10 @@ else show(result.error.message); // `document` is unchanged
 - **`edit.ts`** applies edits to the original text, parses the result again and
   rejects it unless everything outside the edited ranges reads as before.
 
+- **`behaviors.ts`** works out what each parameter of a behavior means, including
+  custom ones. **`layer-references.ts`** finds every use of a layer number, which
+  **`layers.ts`** needs to move and delete layers. **`layout.ts`** reads layouts.
+
 Some rules to know:
 
 - All offsets are UTF-16 indices, usable with `String.prototype.slice`.
@@ -64,9 +97,10 @@ Some rules to know:
   the layer is read-only and says why in `readOnlyReasons`.
 - `#include`d files are not read. An unknown word after a behavior is taken to be
   its parameter unless that gives a known behavior too many of them.
-- Replacing a binding does not realign the columns around it.
+- `replaceBinding` with `keepColumns` pads the binding so the next one stays in its
+  column. If the new binding does not fit, the rest of the line shifts.
 
 ## Licenses
 
-Third-party notices are in `public/THIRD_PARTY_LICENSES.txt`. The keymaps in
+`src/data/zmk-data.json` is derived from ZMK (MIT). Third-party notices are in `public/THIRD_PARTY_LICENSES.txt`. The keymaps in
 `test/fixtures/zmk` come from ZMK (MIT); see `test/fixtures/README.md`.

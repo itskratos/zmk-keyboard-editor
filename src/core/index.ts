@@ -12,3 +12,17 @@ export {
 export { summarizeSupport, type Support } from './support';
 export { decodeKeymap, encodeKeymap } from './text';
 export type * from './types';
+export * from './behaviors';
+export { findLayerReferences, type LayerReference, type LayerReferences } from './layer-references';
+export {
+  addLayer,
+  type DeletionPlan,
+  deleteLayer,
+  type LayerUse,
+  MAX_LAYERS,
+  moveLayer,
+  planLayerDeletion,
+  renameLayer,
+} from './layers';
+export { ensureIncludes } from './includes';
+export * from './layout';
