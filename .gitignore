@@ -4,3 +4,10 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Node / Vite
+node_modules/
+dist/
+*.tsbuildinfo
+*.local
+.DS_Store

@@ -1,0 +1,81 @@
+/* Written for this project: exercises many constructs in one file. ⌨️ */
+#include <behaviors.dtsi>
+#include <dt-bindings/zmk/keys.h>	// trailing comment
+#include <dt-bindings/zmk/rgb.h>
+#include "helpers.dtsi"
+
+#define BASE 0
+#define NAV  1   // layer number
+#define MEH(key) LC(LS(LA(key)))
+#define UNDO     &kp LC(Z)
+#define ON_NAV   &lt NAV
+
+&sk {
+	/delete-property/ ignore-modifiers;
+};
+
+/ {
+	behaviors {
+		hm: home_row_mod {
+			compatible = "zmk,behavior-hold-tap";
+			#binding-cells = <2>;
+			bindings = <&kp>, <&kp>;
+			tapping-term-ms = <200>;
+			hold-trigger-key-positions = <0 1 2 3>;
+		};
+		hue_knob: hue_knob {
+			compatible = "zmk,behavior-sensor-rotate-var";
+			#sensor-binding-cells = <2>;
+			bindings = <&rgb_ug>, <&rgb_ug>;
+		};
+	};
+
+	macros {
+		glow: glow {
+			compatible = "zmk,behavior-macro-two-param";
+			#binding-cells = <2>;
+			bindings
+				= <&macro_param_2to2 &rgb_ug RGB_COLOR_HSB_CMD MACRO_PLACEHOLDER>
+				, <&macro_press &macro_param_1to1 &mo MACRO_PLACEHOLDER>
+				;
+		};
+	};
+
+	combos {
+		compatible = "zmk,combos";
+		esc { key-positions = <0 1>; bindings = <&kp ESC>; };
+	};
+
+	keys: keymap {
+		compatible = "zmk,keymap";
+
+		base_layer: base {
+			display-name = "Base 🏠";
+			bindings = <
+	// ╭─────────┬───────────────╮ 🎹
+	   &kp TAB    &hm LSHFT A     /* 😀 between */  &hm LCTRL S  &kp LC(LS(T))
+	   &kp MEH(X) &glow NAV RGB_COLOR_HSB_VAL(80,70,50)          UNDO  ON_NAV SPACE
+			>, <&rgb_ug RGB_COLOR_HSB(1,2,3) &kp (LSHFT)>
+			 , <&trans &none>;
+			sensor-bindings = <&hue_knob RGB_HUI RGB_HUD>, <&inc_dec_kp C_VOL_UP C_VOL_DN>;
+		};
+
+		nav {
+			bindings = <
+				&lt BASE /* back */ ESC  &trans &trans &trans
+				&trans &trans &trans &trans
+				&trans &trans &trans &trans
+			>;
+		};
+	};
+};
+
+/ {
+	keymap {
+		extra { bindings = <&trans>; };
+	};
+};
+
+&base_layer {
+	display-name = "Base (renamed)";
+};
