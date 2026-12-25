@@ -75,6 +75,17 @@ code, .code { font-family: ui-monospace, monospace; font-size: 0.85rem; }
 .encoder-list { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .encoder { display: grid; align-content: center; justify-items: center; gap: 0.15rem; width: 8.5rem; height: 8.5rem; padding: 0.5rem; border-radius: 50%; background: var(--key); font-size: 0.85rem; }
 .encoder:disabled { opacity: 1; }
+/* GitHub */
+.github-open { display: grid; gap: 0.9rem; max-width: 40rem; }
+.github-open > * { margin: 0; }
+.build { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); }
+.build p { margin: 0; }
+.build .entry-actions { margin-left: auto; }
+.build-passed { color: var(--accent); }
+.build-failed { color: var(--danger); }
+.choice { display: grid; gap: 0.4rem; margin: 0; padding: 0.6rem 0.9rem; border: 1px solid var(--border); border-radius: 6px; }
+dialog form > p { margin: 0; }
+
 nav ol { display: grid; gap: 0.3rem; margin: 0 0 0.6rem; padding: 0; list-style: none; }
 nav button { width: 100%; text-align: left; overflow-wrap: anywhere; }
 nav .number { display: inline-block; min-width: 1.2rem; color: var(--muted); }
@@ -107,7 +118,7 @@ nav .number { display: inline-block; min-width: 1.2rem; color: var(--muted); }
 dialog { width: min(46rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.25rem; border: 1px solid var(--border); border-radius: 10px; color: inherit; background: var(--background); overflow: auto; }
 dialog.wide { width: min(72rem, calc(100vw - 2rem)); }
 dialog::backdrop { background: rgb(0 0 0 / 45%); }
-dialog form { display: grid; gap: 1rem; margin-top: 1rem; }
+dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }
 dialog footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 dialog footer code { margin-right: auto; overflow-wrap: anywhere; }
 .field { display: grid; gap: 0.3rem; }

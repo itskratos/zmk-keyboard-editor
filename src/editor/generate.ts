@@ -9,14 +9,16 @@ export interface GeneratedFile {
 }
 
 /**
- * The files that saving would write. Inspecting, downloading, saving and (later)
+ * The files that saving would write. Inspecting, downloading, saving and
  * committing all go through here, so what is inspected is what gets written.
  */
 export function generateFiles(keymap: {
   readonly name: string;
   readonly original: string;
   readonly text: string;
+  /** Where the file is in its repository, if it came from one. */
+  readonly path?: string | undefined;
 }): GeneratedFile[] {
-  const { name, original, text } = keymap;
-  return [{ path: `config/${name}`, original, text, bytes: encodeKeymap(text) }];
+  const { name, original, text, path = `config/${name}` } = keymap;
+  return [{ path, original, text, bytes: encodeKeymap(text) }];
 }

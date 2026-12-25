@@ -25,10 +25,15 @@ import {
 } from '../core';
 import { BUILTIN_BEHAVIORS, encodersFor, isKnownKeyboard, type LayoutOption, layoutsFor } from '../data';
 import { openFile, type OpenedFile, saveToFile } from '../editor/files';
-import { generateFiles } from '../editor/generate';
+import { type GeneratedFile, generateFiles } from '../editor/generate';
+import { removeEntry, type QueueEntry } from '../github/queue';
+import type { GitHubFile } from '../github/open';
+import { saveQueue } from '../github/storage';
 import { labelContext } from '../editor/labels';
 import { layerOptions } from '../editor/layers';
 import { BindingEditor, type NewBinding } from './BindingEditor';
+import { BuildStatus } from './BuildStatus';
+import { CommitDialog, QueueDialog, QueueView } from './CommitDialog';
 import { Combos, type EntryChange } from './Combos';
 import { ConditionalLayers } from './ConditionalLayers';
 import { Encoders } from './Encoders';
@@ -42,14 +47,17 @@ type OpenDialog =
   /** Without a number, for adding one. */
   | { type: 'encoder'; binding?: number }
   | { type: 'add' | 'duplicate' | 'rename' | 'delete' }
-  | { type: 'review'; mode: ReviewMode };
+  | { type: 'review'; mode: ReviewMode }
+  /** With an entry, to edit its message. */
+  | { type: 'queue'; entry?: QueueEntry }
+  | { type: 'commit' };
 
 interface History {
   readonly documents: readonly KeymapDocument[];
   readonly position: number;
 }
 
-type View = 'layers' | 'combos' | 'conditional-layers';
+type View = 'layers' | 'combos' | 'conditional-layers' | 'queue';
 const VIEWS: readonly (readonly [View, string])[] = [
   ['layers', 'Layers'],
   ['combos', 'Combos'],
@@ -74,34 +82,48 @@ export function Editor({
   parser,
   file,
   source,
+  github,
   onClose,
 }: {
   readonly parser: KeymapParser;
   readonly file: OpenedFile;
   readonly source: Source;
+  /** Where the file came from, if it was opened from a repository. */
+  readonly github?: GitHubFile;
   readonly onClose: () => void;
 }) {
-  const [history, setHistory] = useState<History>(() => ({ documents: [parser.parse(file.text)], position: 0 }));
-  /** What the file on disk contains, as far as we know. */
+  const [history, setHistory] = useState<History>(() => {
+    // Queued changes are applied again, each as one step that can be undone.
+    const texts = [file.text, ...(github?.entries ?? []).map(({ text }) => text)];
+    return { documents: texts.map((text) => parser.parse(text)), position: texts.length - 1 };
+  });
+  /** What the file on disk or on GitHub contains, as far as we know. */
   const [saved, setSaved] = useState(file.text);
   /** Last version the user downloaded or copied. The diff still starts from the original. */
   const [exported, setExported] = useState<string | null>(null);
+  const [queue, setQueue] = useState<readonly QueueEntry[]>(github?.entries ?? []);
+  const [queueKept, setQueueKept] = useState(true);
+  /** Version of the file on GitHub that `saved` is, and the commit whose build is shown. */
+  const [remote, setRemote] = useState({ sha: github?.sha ?? '', commit: github?.commit ?? '', isNew: false });
   const [selected, setSelected] = useState(0);
   const [view, setView] = useState<View>('layers');
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
-  const [loadedLayouts, setLoadedLayouts] = useState<readonly LayoutOption[]>([]);
+  const [loadedLayouts, setLoadedLayouts] = useState<readonly LayoutOption[]>(github?.layouts ?? []);
   const [layoutId, setLayoutId] = useState<string | null>(null);
 
   const document = history.documents[history.position]!;
   const behaviors = useMemo(() => resolveBehaviors(document, BUILTIN_BEHAVIORS), [document]);
   const context = useMemo(() => labelContext(document, behaviors), [document, behaviors]);
   const files = useMemo(
-    () => generateFiles({ name: file.name, original: saved, text: document.source }),
-    [file.name, saved, document],
+    () => generateFiles({ name: file.name, original: saved, text: document.source, path: github?.path }),
+    [file.name, saved, document, github],
   );
   const changed = document.source !== saved;
-  const dirty = changed && document.source !== exported;
+  const queuedText = queue.at(-1)?.text ?? saved;
+  const unqueued = document.source !== queuedText;
+  // Queued changes are stored in the browser, so only the others can get lost.
+  const dirty = (github && queueKept ? unqueued : changed) && document.source !== exported;
   const position = Math.min(selected, document.layers.length - 1);
   const layer = document.layers[position];
   const keyCount = document.layers.find((l) => l.bindings?.certain)?.bindings?.items.length ?? 0;
@@ -110,7 +132,9 @@ export function Editor({
     const known = layoutsFor(file.name, keyCount);
     const text: LayoutOption = { id: FROM_TEXT, ...textLayout(document) };
     // Only trust ZMK's layouts by default if the file is named after that keyboard.
-    return [...loadedLayouts, ...(isKnownKeyboard(file.name) ? [...known, text] : [text, ...known])];
+    const fits = loadedLayouts.filter((l) => l.keys.length === keyCount);
+    const others = loadedLayouts.filter((l) => l.keys.length !== keyCount);
+    return [...fits, ...(isKnownKeyboard(file.name) ? [...known, text] : [text, ...known]), ...others];
   }, [file.name, keyCount, document, loadedLayouts]);
   const layout = layouts.find(({ id }) => id === layoutId) ?? layouts[0]!;
 
@@ -181,6 +205,34 @@ export function Editor({
     if (error !== null) setMessage({ error: true, text: error });
   };
 
+  const changeQueue = (entries: readonly QueueEntry[], base = { sha: remote.sha, text: saved }): void => {
+    setQueue(entries);
+    if (github) setQueueKept(saveQueue(github, { entries, baseSha: base.sha, baseText: base.text }));
+  };
+  const queueChange = (text: string, entry?: QueueEntry): void => {
+    changeQueue(
+      entry
+        ? queue.map((other) => (other.id === entry.id ? { ...other, message: text } : other))
+        : [...queue, { id: `${Date.now()}-${queue.length}`, message: text, text: document.source }],
+    );
+    setMessage(entry ? null : { error: false, text: 'Added to the queue. Nothing is committed until you choose Commit.' });
+    setDialog(null);
+  };
+  const commitFiles = async (to: GitHubFile, text: string, chosen: readonly GeneratedFile[]): Promise<void> => {
+    const result = await to.client.commit(
+      to.repo,
+      to.branch,
+      text,
+      chosen.map(({ path, bytes }) => ({ path, bytes, mode: to.mode, baseSha: remote.sha })),
+    );
+    const base = { sha: result.blobs.get(to.path)!, text: chosen[0]!.text };
+    setSaved(base.text);
+    setRemote({ sha: base.sha, commit: result.commit, isNew: true });
+    changeQueue([], base);
+    setDialog(null);
+    setMessage({ error: false, text: `Committed to ${to.repo}, branch ${to.branch}.` });
+  };
+
   const move = (by: number): void => {
     const error = commit(moveLayer(parser, document, behaviors, position, position + by), position + by);
     const { cautions } = findLayerReferences(document, behaviors);
@@ -227,7 +279,13 @@ export function Editor({
         </button>
         <strong className="name">
           {file.name}
-          {dirty && <span className="muted"> (unsaved changes)</span>}
+          {github && (
+            <span className="muted">
+              {' '}
+              {github.repo}, {github.branch}
+            </span>
+          )}
+          {dirty && <span className="muted"> ({github ? 'changes not queued' : 'unsaved changes'})</span>}
         </strong>
         <button type="button" disabled={history.position === 0} onClick={() => step(-1)}>
           Undo
@@ -238,13 +296,26 @@ export function Editor({
         <button type="button" onClick={() => setDialog({ type: 'review', mode: 'generate' })}>
           Generate files
         </button>
-        <button type="button" className="primary" disabled={!changed} onClick={() => setDialog({ type: 'review', mode: 'save' })}>
-          Save…
-        </button>
+        {github ? (
+          <>
+            <button type="button" disabled={!unqueued} onClick={() => setDialog({ type: 'queue' })}>
+              Queue change…
+            </button>
+            <button type="button" className="primary" disabled={!changed && queue.length === 0} onClick={() => setDialog({ type: 'commit' })}>
+              Commit…{queue.length > 0 && ` (${queue.length} queued)`}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="primary" disabled={!changed} onClick={() => setDialog({ type: 'review', mode: 'save' })}>
+            Save…
+          </button>
+        )}
       </header>
 
+      {github && <BuildStatus key={remote.commit} file={github} commit={remote.commit} isNew={remote.isNew} />}
+
       <div className="views" role="group" aria-label="View">
-        {VIEWS.map(([id, name]) => (
+        {(github ? [...VIEWS, ['queue', `Queue (${queue.length})`] as const] : VIEWS).map(([id, name]) => (
           <button
             key={id}
             type="button"
@@ -282,6 +353,15 @@ export function Editor({
 
         <div className="content">
           {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+          {view === 'queue' && (
+            <QueueView
+              entries={queue}
+              unqueued={unqueued}
+              kept={queueKept}
+              onEdit={(entry) => setDialog({ type: 'queue', entry })}
+              onRemove={({ id }) => changeQueue(removeEntry(queue, id))}
+            />
+          )}
           {view === 'combos' && (
             <Combos
               context={context}
@@ -452,10 +532,30 @@ export function Editor({
           onClose={closeDialog}
         />
       )}
+      {dialog?.type === 'queue' && (
+        <QueueDialog
+          initial={dialog.entry?.message}
+          onSubmit={(text) => queueChange(text, dialog.entry)}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog?.type === 'commit' && github && (
+        <CommitDialog
+          target={`${github.repo}, branch ${github.branch}`}
+          entries={queue}
+          unqueued={unqueued}
+          filesFor={(all) =>
+            all ? files : generateFiles({ name: file.name, original: saved, text: queuedText, path: github.path })
+          }
+          onCommit={(text, chosen) => commitFiles(github, text, chosen)}
+          onClose={closeDialog}
+        />
+      )}
       {dialog?.type === 'review' && (
         <Review
           mode={dialog.mode}
           files={files}
+          note={github && unqueued ? 'This includes changes that you have not queued yet.' : undefined}
           onSave={
             source === 'file' && file.handle
               ? async () => {
@@ -467,7 +567,7 @@ export function Editor({
           }
           onExported={() => {
             // With a file on disk, only writing to it counts as saved.
-            if (!file.handle) setExported(document.source);
+            if (!file.handle && !github) setExported(document.source);
           }}
           onClose={closeDialog}
         />

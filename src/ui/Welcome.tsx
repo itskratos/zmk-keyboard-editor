@@ -1,11 +1,19 @@
 import { useState } from 'react';
 import demo from '../demo/corne.keymap?raw';
+import type { GitHubFile } from '../github/open';
 import { canSaveDirectly, openFile, type OpenedFile } from '../editor/files';
+import { GitHubOpen } from './GitHubOpen';
 
-export type Source = 'demo' | 'clipboard' | 'file';
+export type Source = 'demo' | 'clipboard' | 'file' | 'github';
 
-export function Welcome({ onOpen }: { readonly onOpen: (file: OpenedFile, source: Source) => void }) {
-  const [pasting, setPasting] = useState(false);
+export function Welcome({
+  onOpen,
+  onOpenGitHub,
+}: {
+  readonly onOpen: (file: OpenedFile, source: Source) => void;
+  readonly onOpenGitHub: (file: GitHubFile) => void;
+}) {
+  const [panel, setPanel] = useState<'paste' | 'github' | null>(null);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -22,7 +30,7 @@ export function Welcome({ onOpen }: { readonly onOpen: (file: OpenedFile, source
   return (
     <main className="welcome">
       <h1>ZMK keymap editor</h1>
-      <p>Edit your keyboard&apos;s ZMK keymap visually. Everything runs in your browser; your keymap is not sent anywhere.</p>
+      <p>Edit your keyboard&apos;s ZMK keymap visually. Everything runs in your browser. Your keymap is sent to GitHub only if you commit it from here.</p>
       <div className="sources">
         <button type="button" onClick={() => void open()}>
           <strong>Open a file</strong>
@@ -30,7 +38,11 @@ export function Welcome({ onOpen }: { readonly onOpen: (file: OpenedFile, source
             ? 'Choose a .keymap file. Changes can be saved straight back to it.'
             : 'Choose a .keymap file, then download the edited version. (Chrome and Edge can also save directly.)'}
         </button>
-        <button type="button" aria-expanded={pasting} onClick={() => setPasting(true)}>
+        <button type="button" aria-expanded={panel === 'github'} onClick={() => setPanel('github')}>
+          <strong>Open from GitHub</strong>
+          Edit the keymap in your ZMK config repository, commit it, and get the firmware.
+        </button>
+        <button type="button" aria-expanded={panel === 'paste'} onClick={() => setPanel('paste')}>
           <strong>Paste a keymap</strong>
           Paste the contents of a .keymap file, then copy the result back.
         </button>
@@ -40,7 +52,8 @@ export function Welcome({ onOpen }: { readonly onOpen: (file: OpenedFile, source
         </button>
       </div>
       {error !== null && <p role="alert">{error}</p>}
-      {pasting && (
+      {panel === 'github' && <GitHubOpen onOpen={onOpenGitHub} />}
+      {panel === 'paste' && (
         <form
           onSubmit={(event) => {
             event.preventDefault();

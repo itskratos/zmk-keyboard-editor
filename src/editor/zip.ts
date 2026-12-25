@@ -10,9 +10,14 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xff_ff_ff_ff) >>> 0;
 }
 
-/** Create an uncompressed zip file; keymaps are far too small for compression to matter. */
+export interface ZipEntry {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+/** Create an uncompressed zip file; keymaps and firmware are too small for compression to matter. */
 export function createZip(
-  files: readonly { readonly path: string; readonly bytes: Uint8Array }[],
+  files: readonly ZipEntry[],
   date = new Date(),
 ): Uint8Array {
   const time = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
@@ -64,4 +69,46 @@ export function createZip(
     position += part.length;
   }
   return result;
+}
+
+async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** Unpack a zip file and check that its content is intact. Directories are left out. */
+export async function readZip(zip: Uint8Array): Promise<ZipEntry[]> {
+  const damaged = (): Error => new Error('The zip file is damaged or of an unknown kind');
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  let end = zip.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06_05_4b_50) end--;
+  if (end < 0) throw damaged();
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const entries: ZipEntry[] = [];
+  try {
+    for (let i = 0; i < count; i++) {
+      if (view.getUint32(at, true) !== 0x02_01_4b_50) throw damaged();
+      const method = view.getUint16(at + 10, true);
+      const crc = view.getUint32(at + 16, true);
+      const packed = view.getUint32(at + 20, true);
+      const size = view.getUint32(at + 24, true);
+      const nameLength = view.getUint16(at + 28, true);
+      const local = view.getUint32(at + 42, true);
+      const path = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength)).replaceAll('\\', '/');
+      at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+      if (path.endsWith('/')) continue;
+      // Names must not lead out of the directory the files are unpacked to.
+      if (path.startsWith('/') || path.split('/').includes('..')) throw damaged();
+      const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+      const raw = zip.slice(start, start + packed);
+      if (raw.length !== packed || (method !== 0 && method !== 8)) throw damaged();
+      const bytes = method === 8 ? await inflate(raw) : raw;
+      if (bytes.length !== size || crc32(bytes) !== crc) throw damaged();
+      entries.push({ path, bytes });
+    }
+  } catch {
+    throw damaged();
+  }
+  return entries;
 }

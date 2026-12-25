@@ -5,9 +5,9 @@ server, no accounts, no analytics. It can be run locally or hosted as static
 files, for example on GitHub Pages.
 
 You can open a keymap (file, pasted text or a demo), edit keys, encoders, combos
-and conditional layers, manage layers, and save or export the result. Editing
-macros and behaviors, and GitHub sync, are not there yet; that content is kept as
-it is.
+and conditional layers, manage layers, and save or export the result. It can also
+commit to your ZMK config repository on GitHub and fetch the firmware built there.
+Editing macros and behaviors is not there yet; that content is kept as it is.
 
 ## Using it
 
@@ -26,6 +26,25 @@ it is.
 - **Encoders.** Only the last one can be added or removed, because their order is
   that of the keyboard's encoders.
 - **Generate files** shows exactly what saving would write, without writing it.
+
+### GitHub
+
+Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
+for your config repository only, with **Contents: read and write** and **Actions:
+read-only** (**read and write** to use Rebuild).
+
+- **Queue change** stores a change with a message. **Commit** puts everything queued
+  into one commit, after showing the message, which can be edited, and the files.
+- A keymap that changed on GitHub since it was opened is not overwritten. Changes to
+  other files in the repository do not get in the way.
+- **Download firmware** saves `YYYY-MM-DD-firmware-<commit>.zip`, with the day the
+  build finished and the commit it was made from.
+- The token is sent only to GitHub. It is forgotten when the tab closes, unless you
+  let the browser remember it. The queue is kept in the browser's local storage. On
+  GitHub Pages, all sites under the same `<user>.github.io` share that storage, so
+  only let a browser remember the token if you trust all of them.
+
+For GitHub Enterprise Server, set `VITE_GITHUB_API` to its API address when building.
 
 ## Commands
 
@@ -91,6 +110,11 @@ else show(result.error.message); // `document` is unchanged
   **`layers.ts`** needs to move and delete layers. **`layout.ts`** reads layouts.
 - **`entries.ts`** reads and edits combos, conditional layers and the number of
   encoder bindings.
+
+`src/github` holds everything about GitHub: requests and commits (`api.ts`), builds
+and firmware (`builds.ts`), opening files (`open.ts`), and the queue. Tests use the
+in-memory `test/fake-github.ts`. `vite.config.ts` adds a content security policy that
+only lets the built page contact GitHub and its storage for build results.
 
 Some rules to know:
 

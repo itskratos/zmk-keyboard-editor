@@ -27,35 +27,19 @@ function Diff({ file }: { readonly file: GeneratedFile }) {
 
 const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-export type ReviewMode = 'save' | 'generate';
-
-/**
- * Shows the files exactly as they will be written. In `generate` mode nothing
- * is written unless the user downloads or copies something.
- */
-export function Review({
-  mode,
+/** The files with their changes or full text, and ways to take a copy. */
+export function FileViews({
   files,
-  onSave,
   onExported,
-  onClose,
 }: {
-  readonly mode: ReviewMode;
   readonly files: readonly GeneratedFile[];
-  /** Write to the opened file; missing if there is none. Rejects with a readable error. */
-  readonly onSave?: (() => Promise<void>) | undefined;
-  /** The user took the result elsewhere, which counts as saving in `save` mode. */
-  readonly onExported: () => void;
-  readonly onClose: () => void;
+  readonly onExported?: () => void;
 }) {
   const [view, setView] = useState<'diff' | 'full'>('diff');
   const [status, setStatus] = useState<{ error: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const saving = mode === 'save';
-
   const done = (text: string): void => {
     setStatus({ error: false, text });
-    if (saving) onExported();
+    onExported?.();
   };
   const copy = async (file: GeneratedFile): Promise<void> => {
     try {
@@ -65,20 +49,8 @@ export function Review({
       setStatus({ error: true, text: 'The browser did not allow copying. Use download instead.' });
     }
   };
-  const save = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      await onSave!();
-      onClose();
-    } catch (error) {
-      setStatus({ error: true, text: error instanceof Error ? error.message : String(error) });
-      setBusy(false);
-    }
-  };
-
   return (
-    <Dialog title={saving ? 'Review changes' : 'Generated files'} onClose={onClose} wide>
-      {!saving && <p>These are exactly the files that saving would write. Nothing has been saved or sent.</p>}
+    <div>
       <div className="tabs">
         <button type="button" aria-pressed={view === 'diff'} onClick={() => setView('diff')}>
           Changes
@@ -116,6 +88,56 @@ export function Review({
         </section>
       ))}
       <p role={status?.error ? 'alert' : 'status'}>{status?.text}</p>
+    </div>
+  );
+}
+
+export type ReviewMode = 'save' | 'generate';
+
+/**
+ * Shows the files exactly as they will be written. In `generate` mode nothing
+ * is written unless the user downloads or copies something.
+ */
+export function Review({
+  mode,
+  files,
+  note,
+  onSave,
+  onExported,
+  onClose,
+}: {
+  readonly mode: ReviewMode;
+  readonly files: readonly GeneratedFile[];
+  readonly note?: string | undefined;
+  /** Write to the opened file; missing if there is none. Rejects with a readable error. */
+  readonly onSave?: (() => Promise<void>) | undefined;
+  /** The user took the result elsewhere, which counts as saving in `save` mode. */
+  readonly onExported: () => void;
+  readonly onClose: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const saving = mode === 'save';
+  const exported = (): void => {
+    if (saving) onExported();
+  };
+  const save = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await onSave!();
+      onClose();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : String(problem));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog title={saving ? 'Review changes' : 'Generated files'} onClose={onClose} wide>
+      {!saving && <p>These are exactly the files that saving would write. Nothing has been saved or sent.</p>}
+      {note !== undefined && <p className="notice">{note}</p>}
+      <FileViews files={files} onExported={exported} />
+      {error !== null && <p role="alert">{error}</p>}
       <footer>
         <button type="button" onClick={onClose}>
           Close
@@ -126,7 +148,6 @@ export function Review({
             className="primary"
             onClick={() => {
               download('keymap-files.zip', createZip(files));
-              done('Downloaded keymap-files.zip.');
             }}
           >
             Download all as zip
