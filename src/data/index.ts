@@ -75,5 +75,9 @@ export function layoutsFor(fileName: string, keyCount: number): LayoutOption[] {
   return [...options.values()];
 }
 
+/** The encoders ZMK lists for the keyboard a file is named after, in order. */
+export const encodersFor = (fileName: string): readonly string[] =>
+  raw.keyboards.find(({ id }) => id === fileName.replace(/\.keymap$/i, '').toLowerCase())?.encoders ?? [];
+
 export const isKnownKeyboard = (fileName: string): boolean =>
   raw.keyboards.some(({ id }) => id === fileName.replace(/\.keymap$/i, '').toLowerCase());

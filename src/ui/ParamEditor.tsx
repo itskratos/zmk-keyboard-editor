@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { COMMAND_KINDS, findLayerReferences, type ParamKind } from '../core';
+import { COMMAND_KINDS, type ParamKind } from '../core';
 import { findKeycode, KEYCODE_GROUPS, KEYCODES } from '../data';
 import { COMMAND_ALIASES, COMMANDS } from '../data/commands';
 import { cssColor, formatKeycode, type Hsb, keycodeLabel, type LabelContext, parseHsb, parseKeycode } from '../editor/labels';
+import { layerIndex, layerOptions } from '../editor/layers';
 
 const MODIFIERS = [
   ['LC', 'Left Ctrl'], ['LS', 'Left Shift'], ['LA', 'Left Alt'], ['LG', 'Left GUI'],
@@ -114,21 +115,15 @@ const option = ({ name, description }: { name: string; description: string }) =>
 });
 
 function LayerEditor({ value, onChange, context }: EditorProps) {
-  const { document, behaviors } = context;
-  const { defines } = findLayerReferences(document, behaviors);
-  const options = document.layers.flatMap(({ index, displayName, name }) => {
-    if (index === null) return [];
-    // Follow the file's own style: use its name for the layer if it has one.
-    const define = defines.find((d) => !d.conditional && Number(/\d+/.exec(d.value)?.[0]) === index);
-    return [{ value: define?.name ?? String(index), index, label: `${index}: ${displayName ?? name}`, define: define?.name }];
-  });
-  const selected = options.find((o) => o.value === value || String(o.index) === value);
+  const options = layerOptions(context.document, context.behaviors);
+  const index = layerIndex(context.document, value);
+  const selected = options.find((o) => o.index === index);
   return (
     <select aria-label="Layer" value={selected?.value ?? value} onChange={(event) => onChange(event.target.value)}>
       {!selected && <option value={value}>{value === '' ? 'Choose a layer' : value}</option>}
       {options.map((o) => (
         <option key={o.index} value={o.value}>
-          {o.label}
+          {o.index}: {o.name}
           {o.define && ` (${o.define})`}
         </option>
       ))}
@@ -172,13 +167,16 @@ const DEFAULT_COLOR: Hsb = [0, 100, 100];
 function CommandEditor({
   kind,
   values,
+  single = false,
   onChange,
 }: {
   readonly kind: ParamKind;
   readonly values: readonly string[];
+  /** Offer only commands that fit in one cell. */
+  readonly single?: boolean;
   readonly onChange: (values: string[]) => void;
 }) {
-  const commands = COMMANDS[kind] ?? [];
+  const commands = (COMMANDS[kind] ?? []).filter(({ value }) => !single || value === undefined || value === 'hsb');
   const [text = '', extra] = values;
   const name = text.replace(/\s*\([^]*$/, '');
   const selected = commands.find((c) => c.code === (COMMAND_ALIASES[name] ?? name));
@@ -228,12 +226,15 @@ export function ParamEditor({
   values,
   onChange,
   context,
+  single = false,
 }: {
   readonly kind: ParamKind;
   readonly position: number;
   readonly values: readonly string[];
   readonly onChange: (values: string[]) => void;
   readonly context: LabelContext;
+  /** Commands are single parameters, as for encoders, and not the whole binding. */
+  readonly single?: boolean;
 }) {
   const value = values[position] ?? '';
   const change = (next: string): void => {
@@ -242,6 +243,9 @@ export function ParamEditor({
     result[position] = next;
     onChange(result);
   };
+  if (COMMAND_KINDS.has(kind) && single) {
+    return <CommandEditor kind={kind} values={[value]} single onChange={([next = '']) => change(next)} />;
+  }
   if (COMMAND_KINDS.has(kind)) return <CommandEditor kind={kind} values={values} onChange={onChange} />;
   switch (kind) {
     case 'keycode':

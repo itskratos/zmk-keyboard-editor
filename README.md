@@ -4,10 +4,10 @@ A keymap editor for [ZMK](https://zmk.dev) that runs entirely in the browser: no
 server, no accounts, no analytics. It can be run locally or hosted as static
 files, for example on GitHub Pages.
 
-**Current state: first usable version.** You can open a keymap (file, pasted text
-or a demo), edit keys, manage layers, and save or export the result. Editing
-combos, macros, behaviors, conditional layers and encoders, and GitHub sync, are
-not there yet; that content is kept as it is.
+You can open a keymap (file, pasted text or a demo), edit keys, encoders, combos
+and conditional layers, manage layers, and save or export the result. Editing
+macros and behaviors, and GitHub sync, are not there yet; that content is kept as
+it is.
 
 ## Using it
 
@@ -21,6 +21,10 @@ not there yet; that content is kept as it is.
 - **Layers.** Moving or deleting a layer renumbers every reference to it in the
   file (keys, combos, conditional layers, macros and `#define`s). If that cannot
   be done reliably, the operation is refused with a reason.
+- **Combos and conditional layers** that are defined twice, inside `#if` blocks or
+  by macros such as `ZMK_COMBO` are read-only or not listed.
+- **Encoders.** Only the last one can be added or removed, because their order is
+  that of the keyboard's encoders.
 - **Generate files** shows exactly what saving would write, without writing it.
 
 ## Commands
@@ -85,6 +89,8 @@ else show(result.error.message); // `document` is unchanged
 - **`behaviors.ts`** works out what each parameter of a behavior means, including
   custom ones. **`layer-references.ts`** finds every use of a layer number, which
   **`layers.ts`** needs to move and delete layers. **`layout.ts`** reads layouts.
+- **`entries.ts`** reads and edits combos, conditional layers and the number of
+  encoder bindings.
 
 Some rules to know:
 

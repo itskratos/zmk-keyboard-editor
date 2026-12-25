@@ -66,11 +66,14 @@ const PARAMS_BY_LABEL: Readonly<Record<string, readonly ParamKind[]>> = {
   mmv: ['mouse-move'],
   msc: ['mouse-scroll'],
   inc_dec_kp: ['keycode', 'keycode'],
+  inc_dec_cp: ['keycode', 'keycode'],
 };
 const NAMES: Readonly<Record<string, string>> = {
   mmv: 'Mouse Move',
   msc: 'Mouse Scroll',
   soft_off: 'Soft Off',
+  inc_dec_kp: 'Key per direction',
+  inc_dec_cp: 'Key per direction (old name)',
 };
 
 export interface CellText extends SourceRange {
@@ -166,7 +169,8 @@ function customParams(node: DtNode, paramsOf: (label: string) => readonly ParamK
   if (/^zmk,behavior-(?:hold-tap|sticky-key|sensor-rotate-var)$/.test(compatible)) {
     return params.map((_, i) => {
       const inner = nested[i] === undefined ? undefined : paramsOf(nested[i])[0];
-      return inner && !COMMAND_KINDS.has(inner) ? inner : 'raw';
+      const usable = inner && (compatible === 'zmk,behavior-sensor-rotate-var' || !COMMAND_KINDS.has(inner));
+      return usable ? inner : 'raw';
     });
   }
   if (compatible.startsWith('zmk,behavior-macro')) {

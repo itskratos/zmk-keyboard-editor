@@ -1,4 +1,4 @@
-import type { BehaviorInfo, Binding, KeymapDocument, ParamKind } from '../core';
+import type { BehaviorInfo, KeymapDocument, LooseBinding, ParamKind } from '../core';
 import { findKeycode } from '../data';
 import { COMMAND_ALIASES, COMMANDS } from '../data/commands';
 
@@ -136,7 +136,7 @@ export interface KeyLabel {
 
 const PLAIN: Readonly<Record<string, string>> = { trans: '▽', none: '✕' };
 
-export function keyLabel(binding: Binding, context: LabelContext): KeyLabel {
+export function keyLabel(binding: LooseBinding, context: LabelContext): KeyLabel {
   const info = context.behaviors.get(binding.behavior);
   const behavior = `&${binding.behavior}`;
   if (binding.alias) return { behavior, main: { text: binding.alias.name } };

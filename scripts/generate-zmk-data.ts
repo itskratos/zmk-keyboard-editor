@@ -38,18 +38,17 @@ const behaviors = walk(join(app, 'dts/behaviors'))
   .filter((file) => file.endsWith('.dtsi'))
   .flatMap((file) => {
     const text = read(file).replace(/\/\*[^]*?\*\/|\/\/.*$/gm, '');
-    return [...text.matchAll(/(\w+)\s*:\s*\w+\s*\{([^{}]*)\}/g)].flatMap(([, label, body]) => {
+    return [...text.matchAll(/((?:\w+\s*:\s*)+)\w+\s*\{([^{}]*)\}/g)].flatMap(([, labels, body]) => {
       const compatible = /compatible\s*=\s*"(zmk,(?:behavior|macro)[^"]*)"/.exec(body!)?.[1];
-      if (!compatible || label === 'name') return [];
-      return [
-        {
-          label: label!,
+      if (!compatible) return [];
+      const names = labels!.match(/\w+/g)!.filter((label) => label !== 'name');
+      return names.map((label) => ({
+          label,
           compatible,
           name: /display-name\s*=\s*"([^"]*)"/.exec(body!)?.[1] ?? null,
           cells: Number(/#binding-cells\s*=\s*<(\d+)>/.exec(body!)?.[1] ?? 0),
           sensor: body!.includes('#sensor-binding-cells'),
-        },
-      ];
+        }));
     });
   });
 
@@ -79,7 +78,7 @@ function collect(file: string, seen = new Set<string>()): string[] {
   return [...nested, text];
 }
 
-const keyboards: { id: string; name: string; layouts: string[] }[] = [];
+const keyboards: { id: string; name: string; layouts: string[]; encoders: string[] }[] = [];
 const skipped: string[] = [];
 for (const file of walk(join(app, 'boards')).filter((path) => path.endsWith('.keymap'))) {
   const id = basename(file, '.keymap');
@@ -108,6 +107,9 @@ for (const file of walk(join(app, 'boards')).filter((path) => path.endsWith('.ke
     id,
     name: (yaml && /^name:\s*["']?(.*?)["']?\s*$/m.exec(read(join(directory, yaml)))?.[1]) || id,
     layouts: unique.map((layout) => addLayout(id, layout)),
+    encoders: [
+      ...([...text.matchAll(/\bsensors\s*=([^;]*);/g)].map((match) => match[1]!.match(/(?<=&)\w+/g)).findLast(Boolean) ?? []),
+    ],
   });
 }
 const common: string[] = [];

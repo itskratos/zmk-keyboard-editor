@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { BehaviorInfo, Binding, ParamKind } from '../core';
+import type { BehaviorInfo, LooseBinding, ParamKind } from '../core';
 import { COMMAND_KINDS } from '../core';
 import { type LabelContext, paramLabel } from '../editor/labels';
 import { Dialog } from './Dialog';
@@ -24,19 +24,26 @@ function carryOver(from: BehaviorInfo | undefined, values: readonly string[], to
 
 const paramTitle = (info: BehaviorInfo, i: number): string => {
   const kind = KIND_NAMES[info.params[i]!];
+  if (info.sensor) return `${i === 0 ? 'Clockwise' : 'Counterclockwise'}`;
   if (info.compatible === 'zmk,behavior-hold-tap') return `${i === 0 ? 'Hold' : 'Tap'} ${kind.toLowerCase()}`;
   return info.params.length > 1 ? `${kind} ${i + 1}` : kind;
 };
 
 export function BindingEditor({
+  title,
   binding,
-  position,
+  sensor = false,
+  isNew = false,
   context,
   onApply,
   onClose,
 }: {
-  readonly binding: Binding;
-  readonly position: number;
+  readonly title: string;
+  readonly binding: LooseBinding;
+  /** Choose from the behaviors for encoders instead of those for keys. */
+  readonly sensor?: boolean;
+  /** The binding is a suggestion, so applying it unchanged matters. */
+  readonly isNew?: boolean;
   readonly context: LabelContext;
   /** Returns an error message, or null if the binding was changed. */
   readonly onApply: (binding: NewBinding) => string | null;
@@ -51,7 +58,8 @@ export function BindingEditor({
   const [active, setActive] = useState(Math.max(0, (behaviors.get(binding.behavior)?.params.length ?? 1) - 1));
   const [error, setError] = useState<string | null>(null);
   const info = behaviors.get(behavior);
-  const isCommand = info?.params.some((kind) => COMMAND_KINDS.has(kind)) ?? false;
+  // Encoder behaviors take one plain command per direction instead.
+  const isCommand = !sensor && (info?.params.some((kind) => COMMAND_KINDS.has(kind)) ?? false);
   const slots = isCommand ? [0] : (info?.params ?? []).map((_, i) => i);
   const shown = Math.min(active, slots.length - 1);
 
@@ -59,7 +67,7 @@ export function BindingEditor({
   const text = raw ?? [`&${behavior}`, ...cells].join(' ');
   const complete = raw !== null ? raw.trim() !== '' : (!isCommand || cells.length > 0) && cells.every((v) => v.trim() !== '');
 
-  const available = [...behaviors.values()].filter((b) => !b.sensor && !b.macroControl);
+  const available = [...behaviors.values()].filter((b) => b.sensor === sensor && !b.macroControl);
   const list = (custom: boolean) =>
     available
       .filter((b) => b.custom === custom)
@@ -72,12 +80,12 @@ export function BindingEditor({
 
   const apply = (): void => {
     const kinds = raw === null ? (info?.params ?? []) : [];
-    setError(text.trim() === binding.text ? null : onApply({ text: text.trim(), kinds }));
-    if (text.trim() === binding.text) onClose();
+    if (!isNew && text.trim() === binding.text) onClose();
+    else setError(onApply({ text: text.trim(), kinds }));
   };
 
   return (
-    <Dialog title={`Key ${position}`} onClose={onClose}>
+    <Dialog title={title} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -120,6 +128,7 @@ export function BindingEditor({
                   position={shown}
                   values={values}
                   context={context}
+                  single={sensor}
                   onChange={(next) => {
                     setValues(next);
                     setError(null);
@@ -144,7 +153,7 @@ export function BindingEditor({
               if (raw === null) setRaw(text);
               else {
                 setRaw(null);
-                if (!info) setBehavior('kp');
+                if (!info) setBehavior(sensor ? 'inc_dec_kp' : 'kp');
               }
             }}
           >

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  addEntry,
   addLayer,
+  addSensorBinding,
+  deleteEntry,
   deleteLayer,
   type EditResult,
+  type EntryKind,
   ensureIncludes,
+  freeName,
   findLayerReferences,
   type KeymapDocument,
   type KeymapParser,
@@ -12,15 +17,21 @@ import {
   moveLayer,
   parseLayoutFile,
   planLayerDeletion,
+  removeLastSensorBinding,
   renameLayer,
   replaceBinding,
   resolveBehaviors,
+  setProperties,
 } from '../core';
-import { BUILTIN_BEHAVIORS, isKnownKeyboard, type LayoutOption, layoutsFor } from '../data';
+import { BUILTIN_BEHAVIORS, encodersFor, isKnownKeyboard, type LayoutOption, layoutsFor } from '../data';
 import { openFile, type OpenedFile, saveToFile } from '../editor/files';
 import { generateFiles } from '../editor/generate';
 import { labelContext } from '../editor/labels';
+import { layerOptions } from '../editor/layers';
 import { BindingEditor, type NewBinding } from './BindingEditor';
+import { Combos, type EntryChange } from './Combos';
+import { ConditionalLayers } from './ConditionalLayers';
+import { Encoders } from './Encoders';
 import { Keyboard } from './Keyboard';
 import { DeleteLayerDialog, LayerNameDialog } from './LayerDialogs';
 import { Review, type ReviewMode } from './Review';
@@ -28,6 +39,8 @@ import type { Source } from './Welcome';
 
 type OpenDialog =
   | { type: 'key'; binding: number }
+  /** Without a number, for adding one. */
+  | { type: 'encoder'; binding?: number }
   | { type: 'add' | 'duplicate' | 'rename' | 'delete' }
   | { type: 'review'; mode: ReviewMode };
 
@@ -35,6 +48,14 @@ interface History {
   readonly documents: readonly KeymapDocument[];
   readonly position: number;
 }
+
+type View = 'layers' | 'combos' | 'conditional-layers';
+const VIEWS: readonly (readonly [View, string])[] = [
+  ['layers', 'Layers'],
+  ['combos', 'Combos'],
+  ['conditional-layers', 'Conditional layers'],
+];
+const NEW_ENCODER = { text: '&inc_dec_kp C_VOL_UP C_VOL_DN', behavior: 'inc_dec_kp', params: [{ text: 'C_VOL_UP' }, { text: 'C_VOL_DN' }] };
 
 const FROM_TEXT = 'from-text';
 
@@ -66,6 +87,7 @@ export function Editor({
   /** Last version the user downloaded or copied. The diff still starts from the original. */
   const [exported, setExported] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
+  const [view, setView] = useState<View>('layers');
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [loadedLayouts, setLoadedLayouts] = useState<readonly LayoutOption[]>([]);
@@ -129,10 +151,34 @@ export function Editor({
     return null;
   };
 
-  const applyBinding = (binding: number, { text, kinds }: NewBinding): string | null => {
+  /** Edit after adding the headers that the new content needs, as one undo step. */
+  const withIncludes = (kinds: NewBinding['kinds'], edit: (from: KeymapDocument) => EditResult): string | null => {
     const prepared = ensureIncludes(parser, document, kinds);
-    if (!prepared.ok) return prepared.error.message;
-    return commit(replaceBinding(parser, prepared.document, { layer: position, binding }, text, { keepColumns: true }));
+    return commit(prepared.ok ? edit(prepared.document) : prepared);
+  };
+  const applyBinding = (binding: number, { text, kinds }: NewBinding): string | null =>
+    withIncludes(kinds, (from) =>
+      replaceBinding(parser, from, { layer: position, binding }, text, { keepColumns: true }),
+    );
+  const applyEncoder = (binding: number | undefined, { text, kinds }: NewBinding): string | null =>
+    withIncludes(kinds, (from) =>
+      binding === undefined
+        ? addSensorBinding(parser, from, position, text)
+        : replaceBinding(parser, from, { layer: position, binding, list: 'sensorBindings' }, text),
+    );
+
+  const addEntryOf = (kind: EntryKind, { name, properties, kinds }: EntryChange): string | null => {
+    const given = Object.entries(properties).flatMap(([key, value]) => (value === null ? [] : [[key, value] as const]));
+    return withIncludes(kinds, (from) => addEntry(parser, from, kind, name, Object.fromEntries(given)));
+  };
+  const changeEntry = (entry: { node: number; name: string }, { name, properties, kinds }: EntryChange): string | null =>
+    withIncludes(kinds, (from) =>
+      setProperties(parser, from, entry.node, properties, name === entry.name ? undefined : freeName(from, name, 'entry')),
+    );
+  /** For actions without a dialog that could show the error. */
+  const attempt = (result: EditResult): void => {
+    const error = commit(result);
+    if (error !== null) setMessage({ error: true, text: error });
   };
 
   const move = (by: number): void => {
@@ -169,6 +215,8 @@ export function Editor({
   const problems = document.diagnostics.filter(({ severity }) => severity !== 'info');
   const notes = document.diagnostics.filter(({ code }) => code === 'uninspected-include');
   const bindings = layer?.bindings;
+  const options = useMemo(() => layerOptions(document, behaviors), [document, behaviors]);
+  const encoder = dialog?.type === 'encoder' && dialog.binding !== undefined ? layer?.sensorBindings?.items[dialog.binding] : undefined;
   const selectedBinding = dialog?.type === 'key' ? bindings?.items[dialog.binding] : undefined;
 
   return (
@@ -195,7 +243,24 @@ export function Editor({
         </button>
       </header>
 
-      <main className="editor">
+      <div className="views" role="group" aria-label="View">
+        {VIEWS.map(([id, name]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={view === id}
+            onClick={() => {
+              setView(id);
+              setMessage(null);
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+
+      <main className={view === 'layers' ? 'editor' : 'editor single'}>
+        {view === 'layers' && (
         <nav aria-label="Layers">
           <ol>
             {document.layers.map(({ name, displayName, index, editable }, i) => (
@@ -213,10 +278,31 @@ export function Editor({
             </button>
           )}
         </nav>
+        )}
 
         <div className="content">
           {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
-          {layer && (
+          {view === 'combos' && (
+            <Combos
+              context={context}
+              layout={layout}
+              options={options}
+              base={document.layers.find((l) => l.bindings?.certain)}
+              onAdd={(change) => addEntryOf('combo', change)}
+              onChange={changeEntry}
+              onDelete={({ node }) => attempt(deleteEntry(parser, document, node))}
+            />
+          )}
+          {view === 'conditional-layers' && (
+            <ConditionalLayers
+              context={context}
+              options={options}
+              onAdd={(change) => addEntryOf('conditional-layer', change)}
+              onChange={changeEntry}
+              onDelete={({ node }) => attempt(deleteEntry(parser, document, node))}
+            />
+          )}
+          {view === 'layers' && layer && (
             <>
               <div className="layer-header">
                 <h1>{layerName}</h1>
@@ -282,11 +368,14 @@ export function Editor({
                   Load layout file…
                 </button>
               </div>
-              {layer.sensorBindings && layer.sensorBindings.items.length > 0 && (
-                <p className="muted">
-                  Encoders (not editable yet): <code>{layer.sensorBindings.items.map((item) => item.text).join('  ')}</code>
-                </p>
-              )}
+              <Encoders
+                layer={layer}
+                names={encodersFor(file.name)}
+                context={context}
+                onSelect={(binding) => setDialog({ type: 'encoder', binding })}
+                onAdd={() => setDialog({ type: 'encoder' })}
+                onRemove={() => attempt(removeLastSensorBinding(parser, document, position))}
+              />
             </>
           )}
           {(problems.length > 0 || notes.length > 0) && (
@@ -313,10 +402,21 @@ export function Editor({
 
       {dialog?.type === 'key' && selectedBinding && (
         <BindingEditor
+          title={`Key ${dialog.binding}`}
           binding={selectedBinding}
-          position={dialog.binding}
           context={context}
           onApply={(binding) => applyBinding(dialog.binding, binding)}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog?.type === 'encoder' && (
+        <BindingEditor
+          title={dialog.binding === undefined ? 'Add encoder' : `Encoder ${dialog.binding + 1}`}
+          binding={encoder ?? NEW_ENCODER}
+          sensor
+          isNew={!encoder}
+          context={context}
+          onApply={(binding) => applyEncoder(dialog.binding, binding)}
           onClose={closeDialog}
         />
       )}

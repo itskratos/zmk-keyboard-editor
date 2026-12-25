@@ -3,7 +3,7 @@ import type { Binding, KeyShape, Layout } from '../core';
 import { type KeyLabel, keyLabel, type LabelContext } from '../editor/labels';
 
 /** The rectangle around all keys, taking rotation into account. */
-function boundsOf(keys: readonly KeyShape[]) {
+export function boundsOf(keys: readonly KeyShape[]) {
   const corners = keys.flatMap(({ x, y, w, h, r, rx, ry }) => {
     const angle = (r * Math.PI) / 180;
     return [
@@ -22,6 +22,23 @@ function boundsOf(keys: readonly KeyShape[]) {
   const left = Math.min(...xs);
   const top = Math.min(...ys);
   return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+}
+
+/** Where a key goes inside a box that shows `bounds`. */
+export function keyStyle(
+  { x, y, w, h, r, rx, ry }: KeyShape,
+  { left, top, width, height }: ReturnType<typeof boundsOf>,
+): CSSProperties {
+  return {
+    left: `${((x - left) / width) * 100}%`,
+    top: `${((y - top) / height) * 100}%`,
+    width: `${(w / width) * 100}%`,
+    height: `${(h / height) * 100}%`,
+    ...(r !== 0 && {
+      transform: `rotate(${r}deg)`,
+      transformOrigin: `${((rx - x) / w) * 100}% ${((ry - y) / h) * 100}%`,
+    }),
+  };
 }
 
 export function KeyFace({ label }: { readonly label: KeyLabel }) {
@@ -49,12 +66,15 @@ export function Keyboard({
   bindings,
   context,
   editable,
+  selected,
   onSelect,
 }: {
   readonly layout: Layout;
   readonly bindings: readonly Binding[];
   readonly context: LabelContext;
   readonly editable: boolean;
+  /** Makes the keys toggles, including those without a binding. */
+  readonly selected?: ReadonlySet<number>;
   readonly onSelect: (binding: number) => void;
 }) {
   // Bindings without a key must stay reachable, so put them below the keyboard.
@@ -69,11 +89,12 @@ export function Keyboard({
       return { x, y, w: 1, h: 1, r: 0, rx: x, ry: y };
     }),
   ];
-  const { left, top, width, height } = boundsOf(keys);
+  const bounds = boundsOf(keys);
+  const { width, height } = bounds;
   const style = { '--columns': width, aspectRatio: `${width} / ${height}` } as CSSProperties;
   return (
     <div className="keyboard" style={style}>
-      {keys.map(({ x, y, w, h, r, rx, ry }, i) => {
+      {keys.map((key, i) => {
         const binding = bindings[i];
         const label = binding && keyLabel(binding, context);
         return (
@@ -83,19 +104,11 @@ export function Keyboard({
             key={i}
             type="button"
             className={`key${label?.problem ? ' problem' : ''}${binding?.behavior === 'trans' || binding?.behavior === 'none' ? ' faint' : ''}`}
-            disabled={!editable || !binding}
+            disabled={!editable || (!binding && !selected)}
+            aria-pressed={selected?.has(i)}
             title={binding ? [binding.text, label?.problem].filter(Boolean).join('\n') : 'No binding'}
             aria-label={`Key ${i}: ${binding?.text ?? 'no binding'}`}
-            style={{
-              left: `${((x - left) / width) * 100}%`,
-              top: `${((y - top) / height) * 100}%`,
-              width: `${(w / width) * 100}%`,
-              height: `${(h / height) * 100}%`,
-              ...(r !== 0 && {
-                transform: `rotate(${r}deg)`,
-                transformOrigin: `${((rx - x) / w) * 100}% ${((ry - y) / h) * 100}%`,
-              }),
-            }}
+            style={keyStyle(key, bounds)}
             onClick={() => onSelect(i)}
           >
             <span className="cap">{label && <KeyFace label={label} />}</span>

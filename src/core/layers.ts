@@ -2,8 +2,9 @@ import type { BehaviorInfo } from './behaviors';
 import { applyEdits, type EditResult, failure, type Verify } from './edit';
 import { findLayerReferences, type LayerReferences } from './layer-references';
 import type { KeymapParser } from './parser';
+import { blockOf, freeName, indentAt, lineStart, newlineOf } from './source-format';
 import { contains } from './text';
-import type { Binding, KeymapDocument, Layer, SourceRange, TextEdit } from './types';
+import type { Binding, KeymapDocument, Layer, TextEdit } from './types';
 
 export type Behaviors = ReadonlyMap<string, BehaviorInfo>;
 
@@ -11,10 +12,6 @@ export type Behaviors = ReadonlyMap<string, BehaviorInfo>;
 export const MAX_LAYERS = 32;
 
 const quote = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;
-const newlineOf = (source: string): string => (source.includes('\r\n') ? '\r\n' : '\n');
-const lineStart = (source: string, offset: number): number => source.lastIndexOf('\n', offset - 1) + 1;
-const indentAt = (source: string, offset: number): string =>
-  /^[ \t]*/.exec(source.slice(lineStart(source, offset), offset))![0];
 
 function badName(name: string): EditResult | null {
   if (name.trim() === '') return failure('invalid-result', 'Enter a layer name');
@@ -79,21 +76,6 @@ const bindingTexts = (layer: Layer): string[] =>
 const sameBindings = (a: Layer, b: Layer): boolean =>
   JSON.stringify(bindingTexts(a)) === JSON.stringify(bindingTexts(b));
 
-/** A devicetree node name that no layer uses yet. */
-function nodeName(document: KeymapDocument, name: string): string {
-  const base =
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .replace(/^(?=\d)/, 'layer_')
-      .slice(0, 26) || 'layer';
-  const taken = new Set(document.nodes.flatMap((node) => [node.name, ...node.labels]));
-  let candidate = base;
-  for (let i = 2; taken.has(candidate); i++) candidate = `${base}_${i}`;
-  return candidate;
-}
-
 /** Write bindings in the same rows and columns as they have in `model`. */
 function bindingGrid(source: string, items: readonly Binding[], indent: string, text: (b: Binding) => string): string {
   const rows = new Map<number, Binding[]>();
@@ -143,7 +125,7 @@ export function addLayer(
   const { source } = document;
   const eol = newlineOf(source);
   const lastLayer = document.layers.at(-1)!;
-  const last = blockOf(document, lastLayer);
+  const last = blockOf(document, lastLayer.definitions[0]!);
   const indent = indentAt(source, lastLayer.definitions[0]!.start);
   const modelIndent = indentAt(source, model.definitions[0]!.start);
   const propertyIndent = indentAt(source, model.bindings.range.start);
@@ -152,7 +134,7 @@ export function addLayer(
       ? propertyIndent.slice(modelIndent.length)
       : '    ';
   const inner = indent + unit;
-  const id = nodeName(document, name);
+  const id = freeName(document, name, 'layer');
   const copy = copyFrom !== undefined;
   const lines = [
     `${indent}${id} {`,
@@ -218,22 +200,6 @@ const referencesFollow =
     return sorted(actual) === sorted(expected) ? null : 'Not every reference to a layer could be updated';
   };
 
-/** The layer node plus comments that belong to it: directly above, or behind it on the same line. */
-function blockOf(document: KeymapDocument, layer: Layer): SourceRange {
-  const { source } = document;
-  let { start, end } = layer.definitions[0]!;
-  for (const comment of document.comments.toReversed()) {
-    if (comment.end > start) continue;
-    const between = source.slice(comment.end, start);
-    const ownLine = /^[ \t]*$/.test(source.slice(lineStart(source, comment.start), comment.start));
-    if (!ownLine || !/^[ \t]*(?:\r?\n)?[ \t]*$/.test(between)) break;
-    start = comment.start;
-  }
-  const trailing = document.comments.find((comment) => comment.start >= end);
-  if (trailing && /^[ \t]*$/.test(source.slice(end, trailing.start))) end = trailing.end;
-  return { start, end };
-}
-
 /** Move a layer to another position. References to all affected layers are updated. */
 export function moveLayer(
   parser: KeymapParser,
@@ -259,7 +225,7 @@ export function moveLayer(
   if (!numbered.ok) return numbered;
 
   const { document: middle } = numbered;
-  const blocks = middle.layers.map((layer) => blockOf(middle, layer));
+  const blocks = middle.layers.map((layer) => blockOf(middle, layer.definitions[0]!));
   const texts = blocks.map(({ start, end }) => middle.source.slice(start, end));
   // A `//` comment must stay the last thing on its line.
   const moves = blocks.flatMap((block, i) =>
@@ -342,7 +308,7 @@ export function deleteLayer(
   const { source } = document;
   const { references, defines } = findLayerReferences(document, behaviors);
 
-  const block = blockOf(document, layer);
+  const block = blockOf(document, layer.definitions[0]!);
   // Take the rest of the line and one blank line with it.
   const start = /^[ \t]*$/.test(source.slice(lineStart(source, block.start), block.start))
     ? lineStart(source, block.start)

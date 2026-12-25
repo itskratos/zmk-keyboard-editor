@@ -26,3 +26,21 @@ export {
 } from './layers';
 export { ensureIncludes } from './includes';
 export * from './layout';
+export {
+  addEntry,
+  addSensorBinding,
+  type Combo,
+  type ConditionalLayer,
+  deleteEntry,
+  type EntryKind,
+  type LooseBinding,
+  mayHideEntries,
+  type NumberCell,
+  parseLooseBinding,
+  type PropertyChanges,
+  readCombos,
+  readConditionalLayers,
+  removeLastSensorBinding,
+  setProperties,
+} from './entries';
+export { freeName } from './source-format';

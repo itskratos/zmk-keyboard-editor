@@ -4,6 +4,6 @@ exports[`resolves parameter types of custom behaviors 1`] = `
 {
   "glow": "layer hsb",
   "hm": "keycode keycode",
-  "hue_knob": "raw raw",
+  "hue_knob": "underglow underglow",
 }
 `;
