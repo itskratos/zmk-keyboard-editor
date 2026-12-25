@@ -165,3 +165,14 @@ test('the guide opens in a new tab', async ({ page, context }) => {
   await expect((await opened).getByRole('heading', { name: 'Guide' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
 });
+
+test('the source and issue page are linked, in a new tab', async ({ page }) => {
+  const repository = 'https://github.com/itskratos/zmk-keyboard-editor';
+  const issues = page.getByRole('link', { name: 'Report an issue' });
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Source on GitHub' })).toHaveAttribute('href', repository);
+  await expect(issues).toHaveAttribute('href', `${repository}/issues`);
+  await paste(page);
+  await expect(issues).toHaveAttribute('href', `${repository}/issues`);
+  await expect(issues).toHaveAttribute('target', '_blank');
+});

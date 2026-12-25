@@ -4,6 +4,7 @@ import type { GitHubFile } from '../github/open';
 import { canSaveDirectly, openFile, type OpenedFile } from '../editor/files';
 import { GitHubOpen } from './GitHubOpen';
 import { HelpLink } from './HelpLink';
+import { IssueLink, SourceLink } from './ProjectLinks';
 
 export type Source = 'demo' | 'clipboard' | 'file' | 'github';
 
@@ -84,6 +85,8 @@ export function Welcome({
       )}
       <footer>
         {settings}
+        <SourceLink />
+        <IssueLink />
         <a href="./THIRD_PARTY_LICENSES.txt">Third-party licenses</a>
       </footer>
     </main>

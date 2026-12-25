@@ -17,3 +17,9 @@ test('links to sections of the guide work', () => {
   expect(targets.length).toBeGreaterThan(ids.size);
   expect(targets.filter((target) => !ids.has(target))).toEqual([]);
 });
+
+test('the guide and the editor link to the same repository', () => {
+  const repository = /REPOSITORY = '([^']+)'/.exec(ui)![1]!;
+  const links = [...help.matchAll(/href="(https:\/\/github\.com\/[^"]+)"/g)].map((match) => match[1]!);
+  expect(links).toEqual([repository, `${repository}/issues`]);
+});

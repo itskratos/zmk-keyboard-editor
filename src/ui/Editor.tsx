@@ -46,6 +46,7 @@ import { HelpLink } from './HelpLink';
 import { Keyboard } from './Keyboard';
 import { DeleteLayerDialog, LayerNameDialog } from './LayerDialogs';
 import { Macros } from './Macros';
+import { IssueLink } from './ProjectLinks';
 import { type KeyChange, QuickAssign, ReplaceKeys } from './QuickAssign';
 import { Review, type ReviewMode } from './Review';
 import type { Source } from './Welcome';
@@ -311,6 +312,7 @@ export function Editor({
           {dirty && <span className="muted"> ({github ? 'changes not queued' : 'unsaved changes'})</span>}
         </strong>
         <HelpLink>Help</HelpLink>
+        <IssueLink />
         {settings}
         <button type="button" disabled={history.position === 0} onClick={() => step(-1)}>
           Undo
