@@ -1,5 +1,5 @@
-import type { CSSProperties } from 'react';
-import type { Binding, KeyShape, Layout } from '../core';
+import { type CSSProperties, type PointerEvent, useRef, useState } from 'react';
+import type { KeyShape, Layout, LooseBinding } from '../core';
 import { type KeyLabel, keyLabel, type LabelContext } from '../editor/labels';
 
 /** The rectangle around all keys, taking rotation into account. */
@@ -68,15 +68,67 @@ export function Keyboard({
   editable,
   selected,
   onSelect,
+  onSelectArea,
 }: {
   readonly layout: Layout;
-  readonly bindings: readonly Binding[];
+  readonly bindings: readonly LooseBinding[];
   readonly context: LabelContext;
   readonly editable: boolean;
   /** Makes the keys toggles, including those without a binding. */
   readonly selected?: ReadonlySet<number>;
   readonly onSelect: (binding: number) => void;
+  /** Allows dragging the mouse over several keys. */
+  readonly onSelectArea?: (keys: readonly number[]) => void;
 }) {
+  const container = useRef<HTMLDivElement>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const dragged = useRef(false);
+  const [area, setArea] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const boxTo = ({ clientX, clientY }: PointerEvent) => {
+    const { x, y } = start.current!;
+    return { left: Math.min(x, clientX), top: Math.min(y, clientY), width: Math.abs(clientX - x), height: Math.abs(clientY - y) };
+  };
+  const drag = onSelectArea && {
+    onPointerDown: (event: PointerEvent) => {
+      dragged.current = false;
+      // Touching and moving has to keep scrolling the page.
+      if (event.pointerType === 'mouse' && event.button === 0) start.current = { x: event.clientX, y: event.clientY };
+    },
+    onPointerMove: (event: PointerEvent) => {
+      // The button may have been released outside the window.
+      if (event.buttons === 0) start.current = null;
+      if (!start.current) return;
+      const box = boxTo(event);
+      if (!dragged.current && Math.max(box.width, box.height) < 6) return;
+      if (!dragged.current) container.current!.setPointerCapture(event.pointerId);
+      dragged.current = true;
+      const { left, top } = container.current!.getBoundingClientRect();
+      setArea({ ...box, left: box.left - left, top: box.top - top });
+    },
+    onPointerUp: (event: PointerEvent) => {
+      if (dragged.current && start.current) {
+        const box = boxTo(event);
+        onSelectArea(
+          [...container.current!.querySelectorAll('.key')].flatMap((key, i) => {
+            const { left, top, right, bottom } = key.getBoundingClientRect();
+            const hit = left < box.left + box.width && right > box.left && top < box.top + box.height && bottom > box.top;
+            return hit ? [i] : [];
+          }),
+        );
+      }
+      start.current = null;
+      setArea(null);
+    },
+    onPointerCancel: () => {
+      start.current = null;
+      setArea(null);
+    },
+    // The end of a drag may also count as a click on a key.
+    onClickCapture: (event: { stopPropagation: () => void }) => {
+      if (dragged.current) event.stopPropagation();
+      dragged.current = false;
+    },
+  };
   // Bindings without a key must stay reachable, so put them below the keyboard.
   const base = boundsOf(layout.keys);
   const extra = Math.max(0, bindings.length - layout.keys.length);
@@ -93,7 +145,8 @@ export function Keyboard({
   const { width, height } = bounds;
   const style = { '--columns': width, aspectRatio: `${width} / ${height}` } as CSSProperties;
   return (
-    <div className="keyboard" style={style}>
+    <div ref={container} className="keyboard" style={style} {...drag}>
+      {area && <span className="area" style={area} />}
       {keys.map((key, i) => {
         const binding = bindings[i];
         const label = binding && keyLabel(binding, context);

@@ -111,8 +111,19 @@ export function PositionPicker({
     const at = rest.findIndex((cell) => cell.value !== null && cell.value > key);
     onChange(rest.toSpliced(at === -1 ? rest.length : at, 0, { text: String(key), value: key }));
   };
+  /** Add the keys, or remove them if all of them are chosen already. */
+  const toggleArea = (keys: readonly number[]): void => {
+    if (keys.length === 0) return;
+    const chosen = positionsOf(value);
+    const added = keys.filter((key) => !chosen.has(key));
+    if (added.length === 0) return onChange(value.filter((cell) => cell.value === null || !keys.includes(cell.value)));
+    // Those without a known number stay at the end.
+    const cells = [...value, ...added.map((key) => ({ text: String(key), value: key }))];
+    onChange(cells.toSorted((a, b) => (a.value ?? Infinity) - (b.value ?? Infinity) || 0));
+  };
   return (
     <>
+      <p className="muted">Click keys, or drag the mouse over several.</p>
       <Keyboard
         layout={layout}
         bindings={base?.bindings?.items ?? []}
@@ -120,6 +131,7 @@ export function PositionPicker({
         editable
         selected={positionsOf(value)}
         onSelect={toggle}
+        onSelectArea={toggleArea}
       />
       {outside.length > 0 && (
         <p>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import demo from '../demo/corne.keymap?raw';
 import type { GitHubFile } from '../github/open';
 import { canSaveDirectly, openFile, type OpenedFile } from '../editor/files';
@@ -10,9 +10,11 @@ export type Source = 'demo' | 'clipboard' | 'file' | 'github';
 export function Welcome({
   onOpen,
   onOpenGitHub,
+  settings,
 }: {
   readonly onOpen: (file: OpenedFile, source: Source) => void;
   readonly onOpenGitHub: (file: GitHubFile) => void;
+  readonly settings: ReactNode;
 }) {
   const [panel, setPanel] = useState<'paste' | 'github' | null>(null);
   const [text, setText] = useState('');
@@ -81,6 +83,7 @@ export function Welcome({
         </form>
       )}
       <footer>
+        {settings}
         <a href="./THIRD_PARTY_LICENSES.txt">Third-party licenses</a>
       </footer>
     </main>

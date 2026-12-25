@@ -3,6 +3,7 @@ export {
   applyEdits,
   replaceBinding,
   replaceBindingParam,
+  replaceBindings,
   type BindingTarget,
   type EditError,
   type EditErrorCode,

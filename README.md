@@ -33,6 +33,10 @@ firmware built there.
   blocks, or of a type from a ZMK module are read-only or not listed.
 - **Encoders.** Only the last one can be added or removed, because their order is
   that of the keyboard's encoders.
+- **Quick assign** sets key after key from your keyboard or a palette. **Replace keys**
+  swaps all `&trans` and `&none` of a layer, or fills in unfinished `&kp`.
+- **Settings** (colors, modifier names, symbols) only change how the editor looks.
+- **Offline.** After the first visit, the built app also opens without a connection.
 - **Generate files** shows exactly what saving would write, without writing it.
 
 ### GitHub
@@ -65,6 +69,7 @@ Requires Node 22.12 or later.
 | `npm run build`     | Type-check and build static files into `dist/`               |
 | `npm run preview`   | Serve `dist/` locally                                        |
 | `npm test`          | All tests (the corpus takes most of the time)                |
+| `npm run test:browser` | Test the build in a browser (run `npm run build` first; uses the installed Chrome) |
 | `npm run corpus`    | Print how many of ZMK's own keymaps are editable, and why not |
 | `npm run lint`      | Lint                                                         |
 | `npm run typecheck` | Type-check                                                   |
@@ -79,8 +84,26 @@ To run the corpus tests on more files, list them separated by colons:
 
 ## GitHub Pages
 
-`.github/workflows/pages.yml` tests, builds and deploys on every push to `main`.
+`.github/workflows/pages.yml` tests (also in a browser), builds and deploys on every push to `main`.
 In the repository settings, set Pages > Source to "GitHub Actions" once.
+
+## Compared with the original editor
+
+This editor was written to match <https://nickcoutsos.github.io/keymap-editor/>, last
+compared in December 2026. What it does differently, or not at all:
+
+- **GitHub** needs a token that you create, instead of a GitHub App, as there is no server.
+- **Send string** is not offered. The original has it as an experimental option for a
+  [change to ZMK](https://github.com/zmkfirmware/zmk/pull/1893) that was closed without
+  being merged. Existing ones are kept. "Add text" in a macro does much the same.
+- **Key names from included files**, such as those of `zmk-locale-generator`, cannot be
+  picked from the list, only written with "Edit as text".
+- **Turning keys into an empty `&kp`** is not offered, because the firmware would not
+  build. Quick assign works on `&trans` and `&none` directly.
+- **Formatting** is kept as it is. The original rewrites the layout of the whole file.
+
+It adds undo, a review before saving, the commit queue, firmware downloads, direct file
+saving, offline use, and the generated files view.
 
 ## Code outside the core
 
@@ -89,6 +112,9 @@ In the repository settings, set Pages > Source to "GitHub Actions" once.
 - **`src/editor`**: key labels, file access, diff and zip. `generate.ts` is the one
   place that decides which files are written.
 - **`src/ui`**: React components.
+- **`src/service-worker.js`** keeps the built files for offline use. `vite.config.ts` fills
+  in their names. It never touches requests to GitHub.
+- **`test/browser`**: Playwright tests of the build, also run before each deployment.
 - **`help.html`**: the guide linked from the main page and the editor. Update it with the
   UI; a test checks that the buttons it names (in `<b>`) exist.
 

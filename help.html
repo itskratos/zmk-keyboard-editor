@@ -6,6 +6,7 @@
     <meta name="description" content="A short guide to the ZMK keymap editor: the commit queue, generating files, firmware builds and more." />
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/help.ts"></script>
     <title>Guide - ZMK keymap editor</title>
   </head>
   <!-- Text in <b> is the name of something in the editor; test/help.test.ts checks that it exists. -->
@@ -24,6 +25,7 @@
           <li><a href="#branches">Use any branch</a></li>
           <li><a href="#safe">What keeps your keymap safe</a></li>
           <li><a href="#editing">Editing extras</a></li>
+          <li><a href="#settings">Settings and offline use</a></li>
           <li><a href="#token">GitHub token and privacy</a></li>
           <li><a href="#limits">Limits</a></li>
         </ul>
@@ -131,9 +133,21 @@
         <h2>Editing extras</h2>
         <ul>
           <li><strong>Layers:</strong> moving or deleting one updates everything that refers to it by number.</li>
+          <li><b>Quick assign…</b> sets one key after another: press the key you want on your keyboard, or click it in the palette. Hold-taps keep what they do when held, unless you turn that off. Nothing changes until you choose <b>Apply</b>.</li>
+          <li><b>Replace keys…</b> turns all transparent keys of a layer into keys that do nothing, or the other way round.</li>
+          <li><strong>Choosing several keys,</strong> for example for a combo: drag the mouse over them.</li>
           <li><strong>Macros:</strong> <b>Add text</b> turns text into key presses. Do not use it for passwords, because anyone who can see the keymap can read them.</li>
           <li><strong>Behaviors:</strong> renaming one updates every key that uses it. <b>Change a ZMK behavior</b> adjusts built-in ones, such as the timing of mod-taps.</li>
           <li><strong>Keyboard picture:</strong> choose another under <b>Keyboard layout</b>, or use <b>Load layout file…</b> for your own.</li>
+        </ul>
+      </section>
+
+      <section id="settings">
+        <h2>Settings and offline use</h2>
+        <ul>
+          <li><b>Settings</b> has light and dark colors, the names of modifier keys (macOS, Windows or Linux), and whether to use symbols and “Hyper”. They only change how the editor looks, never your keymap.</li>
+          <li>After your first visit, the editor also opens without a connection. Only the GitHub features need one.</li>
+          <li>When you are online, you always get the newest version of the editor.</li>
         </ul>
       </section>
 
@@ -151,7 +165,7 @@
         <h2>Limits</h2>
         <ul>
           <li>Content made with helpers such as <code>ZMK_COMBO</code> or <code>ZMK_MACRO</code> is read-only or not listed.</li>
-          <li>Files that your keymap includes are not read.</li>
+          <li>Files that your keymap includes are not read. You can still use names from them, such as key names for other languages, with <b>Edit as text</b>.</li>
           <li>Two versions of a keymap cannot be merged here.</li>
           <li>If you saved changes with ZMK Studio, the keyboard uses those instead of the keymap in new firmware until you restore the stock settings in Studio.</li>
         </ul>

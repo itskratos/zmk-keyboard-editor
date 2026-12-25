@@ -1,6 +1,7 @@
 import { type BehaviorInfo, type KeymapDocument, type LooseBinding, type ParamKind, PLACEHOLDER } from '../core';
 import { findKeycode } from '../data';
 import { COMMAND_ALIASES, COMMANDS } from '../data/commands';
+import { DEFAULT_PREFERENCES, type Preferences } from './preferences';
 
 export type Hsb = readonly [hue: number, saturation: number, brightness: number];
 
@@ -10,25 +11,60 @@ export interface Label {
   readonly problem?: string;
 }
 
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
-const SHORT: Readonly<Record<string, string>> = {
-  SPACE: '␣', ENTER: '⏎', TAB: 'Tab', ESC: 'Esc', BSPC: '⌫', DEL: 'Del', INS: 'Ins', HOME: 'Home', END: 'End',
-  PG_UP: 'PgUp', PG_DN: 'PgDn', LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓',
-  CAPS: 'Caps', CLCK: 'Caps', CAPSLOCK: 'Caps', PSCRN: 'PrtSc', SLCK: 'ScrLk', SCROLLLOCK: 'ScrLk',
-  LSHIFT: '⇧', RSHIFT: '⇧', LCTRL: isMac ? '⌃' : 'Ctrl', RCTRL: isMac ? '⌃' : 'Ctrl',
-  LALT: isMac ? '⌥' : 'Alt', RALT: isMac ? '⌥' : 'AltGr', LGUI: isMac ? '⌘' : 'Win', RGUI: isMac ? '⌘' : 'Win',
-  C_VOL_UP: 'Vol +', C_VOL_DN: 'Vol −', C_MUTE: 'Mute', C_PP: '⏯', C_PLAY_PAUSE: '⏯', C_NEXT: '⏭', C_PREV: '⏮',
-  C_BRI_UP: '☀ +', C_BRI_DN: '☀ −', KP_ENTER: 'KP ⏎',
+const SYMBOLS: Readonly<Record<string, readonly [symbol: string, name: string]>> = {
+  SPACE: ['␣', 'Space'], ENTER: ['⏎', 'Enter'], BSPC: ['⌫', 'Bksp'], KP_ENTER: ['KP ⏎', 'KP Enter'],
+  LEFT: ['←', 'Left'], RIGHT: ['→', 'Right'], UP: ['↑', 'Up'], DOWN: ['↓', 'Down'],
+  LSHIFT: ['⇧', 'Shift'], RSHIFT: ['⇧', 'Shift'],
+  C_PP: ['⏯', 'Play'], C_PLAY_PAUSE: ['⏯', 'Play'], C_NEXT: ['⏭', 'Next'], C_PREV: ['⏮', 'Prev'],
+  C_BRI_UP: ['☀ +', 'Bright +'], C_BRI_DN: ['☀ −', 'Bright −'],
 };
-const MODIFIER_LABELS: Readonly<Record<string, string>> = isMac
-  ? { C: '⌃', S: '⇧', A: '⌥', G: '⌘' }
-  : { C: 'Ctrl+', S: '⇧', A: 'Alt+', G: 'Win+' };
+const SHORT: Readonly<Record<string, string>> = {
+  TAB: 'Tab', ESC: 'Esc', DEL: 'Del', INS: 'Ins', HOME: 'Home', END: 'End', PG_UP: 'PgUp', PG_DN: 'PgDn',
+  CAPS: 'Caps', CLCK: 'Caps', CAPSLOCK: 'Caps', PSCRN: 'PrtSc', SLCK: 'ScrLk', SCROLLLOCK: 'ScrLk',
+  C_VOL_UP: 'Vol +', C_VOL_DN: 'Vol −', C_MUTE: 'Mute',
+};
+const MODIFIER_NAMES: Readonly<Record<string, string>> = { LCTRL: 'C', RCTRL: 'C', LALT: 'A', RALT: 'A', LGUI: 'G', RGUI: 'G' };
+const PLATFORM_NAMES = {
+  mac: { C: 'Ctrl', S: 'Shift', A: 'Opt', G: 'Cmd' },
+  windows: { C: 'Ctrl', S: 'Shift', A: 'Alt', G: 'Win' },
+  linux: { C: 'Ctrl', S: 'Shift', A: 'Alt', G: 'Super' },
+} as const;
+const MAC_SYMBOLS = { C: '⌃', S: '⇧', A: '⌥', G: '⌘' } as const;
+type Modifier = keyof typeof MAC_SYMBOLS;
+
+const detected = (): keyof typeof PLATFORM_NAMES => {
+  const agent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  return /Mac|iPhone|iPad/.test(agent) ? 'mac' : /Linux|X11/.test(agent) && !agent.includes('Android') ? 'linux' : 'windows';
+};
+/** Labels are needed nearly everywhere, so how they look is set here instead of being passed along. */
+let look: Pick<Preferences, 'platform' | 'symbols' | 'hyper'> = DEFAULT_PREFERENCES;
+export const setLabelPreferences = (preferences: Preferences): void => {
+  look = preferences;
+};
+
+const modifierLabel = (modifier: Modifier): string => {
+  const platform = look.platform === 'auto' ? detected() : look.platform;
+  if (look.symbols && platform === 'mac') return MAC_SYMBOLS[modifier];
+  return look.symbols && modifier === 'S' ? '⇧' : PLATFORM_NAMES[platform][modifier];
+};
+/** What goes before a key that is sent with modifiers, e.g. `⌃⇧` or `Ctrl+⇧`. */
+export function modifierPrefix(modifiers: readonly string[]): string {
+  const kinds = modifiers.map((m) => m[1] as Modifier);
+  if (look.hyper && new Set(kinds).size === 4) return 'Hyper ';
+  return kinds.map(modifierLabel).map((label) => (label.length === 1 ? label : `${label}+`)).join('');
+}
 
 export function keycodeLabel(name: string): string {
   const keycode = findKeycode(name);
   if (!keycode) return name;
-  const preset = [keycode.name, ...keycode.names].map((n) => SHORT[n]).find((n) => n !== undefined);
-  if (preset) return preset;
+  for (const alias of [keycode.name, ...keycode.names]) {
+    const modifier = MODIFIER_NAMES[alias] as Modifier | undefined;
+    // On many layouts the right Alt key is a different one.
+    if (alias === 'RALT' && modifierLabel('A') === 'Alt') return 'AltGr';
+    if (modifier) return modifierLabel(modifier);
+    const preset = SYMBOLS[alias]?.[look.symbols ? 0 : 1] ?? SHORT[alias];
+    if (preset) return preset;
+  }
   const { description } = keycode;
   const keypad = description.startsWith('Keypad') ? 'KP ' : '';
   const symbol = /^(?:Keyboard|Keypad) (\S)(?: and \S)?(?: \(.*)?$/.exec(description)?.[1];
@@ -90,7 +126,7 @@ export function paramLabel(kind: ParamKind, texts: readonly string[], context: L
   switch (kind) {
     case 'keycode': {
       const { modifiers, code } = parseKeycode(text);
-      const prefix = modifiers.map((m) => MODIFIER_LABELS[m[1]!]).join('');
+      const prefix = modifierPrefix(modifiers);
       if (findKeycode(code) || !/^[A-Za-z_]\w*$/.test(code)) return { text: prefix + keycodeLabel(code) };
       const isDefined = context.document.defines.some((define) => define.name === code);
       return isDefined || context.mayBeElsewhere
@@ -136,7 +172,7 @@ export interface KeyLabel {
   readonly problem?: string;
 }
 
-const PLAIN: Readonly<Record<string, string>> = { trans: '▽', none: '✕' };
+const PLAIN: Readonly<Record<string, readonly [symbol: string, name: string]>> = { trans: ['▽', 'Trans'], none: ['✕', 'None'] };
 
 export function keyLabel(binding: LooseBinding, context: LabelContext): KeyLabel {
   const info = context.behaviors.get(binding.behavior);
@@ -150,7 +186,7 @@ export function keyLabel(binding: LooseBinding, context: LabelContext): KeyLabel
       ...(!context.mayBeElsewhere && { problem: `${behavior} is not a known behavior` }),
     };
   }
-  if (info.params.length === 0) return { behavior, main: { text: PLAIN[info.label] ?? info.name } };
+  if (info.params.length === 0) return { behavior, main: { text: PLAIN[info.label]?.[look.symbols ? 0 : 1] ?? info.name } };
   if (texts.length === 0) return { behavior, main: { text: '?' }, problem: `${behavior} needs a parameter` };
   if (info.params.length === 1) {
     const main = paramLabel(info.params[0]!, texts, context);

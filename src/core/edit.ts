@@ -108,16 +108,26 @@ export function replaceBinding(
   newText: string,
   options: { readonly keepColumns?: boolean } = {},
 ): EditResult {
-  const found = findBinding(document, target);
-  if ('ok' in found) return found;
-  const { binding } = found;
-  const edits = bindingEdits(document, binding, newText);
-  return applyEdits(
-    parser,
-    document,
-    options.keepColumns ? [...edits, ...columnEdit(document, binding, newText)] : edits,
-    onlyBindingChanged(target, newText),
-  );
+  return replaceBindings(parser, document, target, [{ binding: target.binding, text: newText }], options);
+}
+
+/** Replace several bindings of one layer at once: either all of them or none. */
+export function replaceBindings(
+  parser: KeymapParser,
+  document: KeymapDocument,
+  { layer, list = 'bindings' }: Omit<BindingTarget, 'binding'>,
+  changes: readonly { readonly binding: number; readonly text: string }[],
+  options: { readonly keepColumns?: boolean } = {},
+): EditResult {
+  const edits: TextEdit[] = [];
+  for (const { binding: position, text } of changes) {
+    const found = findBinding(document, { layer, list, binding: position });
+    if ('ok' in found) return found;
+    edits.push(...bindingEdits(document, found.binding, text));
+    if (options.keepColumns) edits.push(...columnEdit(document, found.binding, text));
+  }
+  const expected = new Map(changes.map(({ binding, text }) => [binding, text]));
+  return applyEdits(parser, document, edits, onlyBindingsChanged(layer, list, expected));
 }
 
 /**
@@ -146,7 +156,7 @@ export function replaceBindingParam(
     binding.text.slice(0, param.range.start - offset) +
     newText +
     binding.text.slice(param.range.end - offset);
-  const bindingCheck = onlyBindingChanged(target, expected);
+  const bindingCheck = onlyBindingsChanged(target.layer, target.list ?? 'bindings', new Map([[target.binding, expected]]));
   return applyEdits(parser, document, [{ ...param.range, newText }], (before, after) => {
     const problem = bindingCheck(before, after);
     if (problem) return problem;
@@ -228,8 +238,8 @@ const describe = ({ text, behavior, params, alias }: Binding): string =>
 const describeLayer = ({ name, labels, displayName, index, editable }: Layer): string =>
   JSON.stringify([name, labels, displayName, index, editable]);
 
-function onlyBindingChanged(target: BindingTarget, expectedText: string): Verify {
-  const list = target.list ?? 'bindings';
+function onlyBindingsChanged(layer: number, list: 'bindings' | 'sensorBindings', expected: ReadonlyMap<number, string>): Verify {
+  const [first = ''] = expected.values();
   return (before, after) => {
     if (before.layers.length !== after.layers.length) return 'The edit changes the number of layers';
     for (const [layerPosition, oldLayer] of before.layers.entries()) {
@@ -239,14 +249,14 @@ function onlyBindingChanged(target: BindingTarget, expectedText: string): Verify
         const oldItems = oldLayer[key]?.items ?? [];
         const newItems = newLayer[key]?.items ?? [];
         if (oldItems.length !== newItems.length) {
-          return `"${expectedText}" is not exactly one binding`;
+          return expected.size === 1 ? `"${first}" is not exactly one binding` : 'One of the new bindings is not exactly one binding';
         }
         for (const [i, oldItem] of oldItems.entries()) {
           const newItem = newItems[i]!;
-          const isTarget = layerPosition === target.layer && key === list && i === target.binding;
-          if (isTarget ? newItem.text !== expectedText : describe(newItem) !== describe(oldItem)) {
-            return isTarget
-              ? `"${expectedText}" is not exactly one binding`
+          const text = layerPosition === layer && key === list ? expected.get(i) : undefined;
+          if (text !== undefined ? newItem.text !== text : describe(newItem) !== describe(oldItem)) {
+            return text !== undefined
+              ? `"${text}" is not exactly one binding`
               : `The edit changes binding ${i} of layer ${oldLayer.name}`;
           }
         }

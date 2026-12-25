@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   addBehavior,
   addEntry,
@@ -23,6 +23,7 @@ import {
   removeLastSensorBinding,
   renameLayer,
   replaceBinding,
+  replaceBindings,
   resolveBehaviors,
   setProperties,
 } from '../core';
@@ -45,6 +46,7 @@ import { HelpLink } from './HelpLink';
 import { Keyboard } from './Keyboard';
 import { DeleteLayerDialog, LayerNameDialog } from './LayerDialogs';
 import { Macros } from './Macros';
+import { type KeyChange, QuickAssign, ReplaceKeys } from './QuickAssign';
 import { Review, type ReviewMode } from './Review';
 import type { Source } from './Welcome';
 
@@ -52,7 +54,7 @@ type OpenDialog =
   | { type: 'key'; binding: number }
   /** Without a number, for adding one. */
   | { type: 'encoder'; binding?: number }
-  | { type: 'add' | 'duplicate' | 'rename' | 'delete' }
+  | { type: 'add' | 'duplicate' | 'rename' | 'delete' | 'quick-assign' | 'replace-keys' }
   | { type: 'review'; mode: ReviewMode }
   /** With an entry, to edit its message. */
   | { type: 'queue'; entry?: QueueEntry }
@@ -92,6 +94,7 @@ export function Editor({
   file,
   source,
   github,
+  settings,
   onClose,
 }: {
   readonly parser: KeymapParser;
@@ -99,6 +102,7 @@ export function Editor({
   readonly source: Source;
   /** Where the file came from, if it was opened from a repository. */
   readonly github?: GitHubFile;
+  readonly settings: ReactNode;
   readonly onClose: () => void;
 }) {
   const [history, setHistory] = useState<History>(() => {
@@ -194,6 +198,8 @@ export function Editor({
     withIncludes(kinds, (from) =>
       replaceBinding(parser, from, { layer: position, binding }, text, { keepColumns: true }),
     );
+  const applyKeys = (changes: readonly KeyChange[]): string | null =>
+    withIncludes(changes.some(({ text }) => /\s/.test(text)) ? ['keycode'] : [], (from) => replaceBindings(parser, from, { layer: position }, changes, { keepColumns: true }));
   const applyEncoder = (binding: number | undefined, { text, kinds }: NewBinding): string | null =>
     withIncludes(kinds, (from) =>
       binding === undefined
@@ -305,6 +311,7 @@ export function Editor({
           {dirty && <span className="muted"> ({github ? 'changes not queued' : 'unsaved changes'})</span>}
         </strong>
         <HelpLink>Help</HelpLink>
+        {settings}
         <button type="button" disabled={history.position === 0} onClick={() => step(-1)}>
           Undo
         </button>
@@ -432,6 +439,12 @@ export function Editor({
                 <button type="button" onClick={() => setDialog({ type: 'delete' })}>
                   Delete
                 </button>
+                <button type="button" disabled={!layer.editable || !bindings?.items.length} onClick={() => setDialog({ type: 'quick-assign' })}>
+                  Quick assign…
+                </button>
+                <button type="button" disabled={!layer.editable || !bindings?.items.length} onClick={() => setDialog({ type: 'replace-keys' })}>
+                  Replace keys…
+                </button>
               </div>
               {!layer.editable && (
                 <div className="notice">
@@ -519,6 +532,19 @@ export function Editor({
           onApply={(binding) => applyBinding(dialog.binding, binding)}
           onClose={closeDialog}
         />
+      )}
+      {dialog?.type === 'quick-assign' && bindings && (
+        <QuickAssign
+          title={`Quick assign: ${layerName}`}
+          bindings={bindings.items}
+          layout={layout}
+          context={context}
+          onApply={applyKeys}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog?.type === 'replace-keys' && bindings && (
+        <ReplaceKeys title={`Replace keys: ${layerName}`} bindings={bindings.items} onApply={applyKeys} onClose={closeDialog} />
       )}
       {dialog?.type === 'encoder' && (
         <BindingEditor
