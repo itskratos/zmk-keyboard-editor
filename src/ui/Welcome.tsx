@@ -3,6 +3,7 @@ import demo from '../demo/corne.keymap?raw';
 import type { GitHubFile } from '../github/open';
 import { canSaveDirectly, openFile, type OpenedFile } from '../editor/files';
 import { GitHubOpen } from './GitHubOpen';
+import { HelpLink } from './HelpLink';
 
 export type Source = 'demo' | 'clipboard' | 'file' | 'github';
 
@@ -31,6 +32,9 @@ export function Welcome({
     <main className="welcome">
       <h1>ZMK keymap editor</h1>
       <p>Edit your keyboard&apos;s ZMK keymap visually. Everything runs in your browser. Your keymap is sent to GitHub only if you commit it from here.</p>
+      <p>
+        New here? <HelpLink>Read the short guide</HelpLink> to queued commits, generating files, firmware downloads and more.
+      </p>
       <div className="sources">
         <button type="button" onClick={() => void open()}>
           <strong>Open a file</strong>
@@ -40,7 +44,7 @@ export function Welcome({
         </button>
         <button type="button" aria-expanded={panel === 'github'} onClick={() => setPanel('github')}>
           <strong>Open from GitHub</strong>
-          Edit the keymap in your ZMK config repository, commit it, and get the firmware.
+          Edit the keymap on any branch of your ZMK config repository, commit it, and get the firmware.
         </button>
         <button type="button" aria-expanded={panel === 'paste'} onClick={() => setPanel('paste')}>
           <strong>Paste a keymap</strong>

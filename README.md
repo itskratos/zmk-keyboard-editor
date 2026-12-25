@@ -89,6 +89,8 @@ In the repository settings, set Pages > Source to "GitHub Actions" once.
 - **`src/editor`**: key labels, file access, diff and zip. `generate.ts` is the one
   place that decides which files are written.
 - **`src/ui`**: React components.
+- **`help.html`**: the guide linked from the main page and the editor. Update it with the
+  UI; a test checks that the buttons it names (in `<b>`) exist.
 
 ## Core module (`src/core`)
 

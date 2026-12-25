@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { DEFAULT_API, GitHub, type Repository, type Snapshot } from '../github/api';
 import { type GitHubFile, keymapsIn, openKeymap, openStale, type StaleQueue } from '../github/open';
+import { HelpLink } from './HelpLink';
 import { clearToken, loadLast, loadToken, saveLast, saveQueue, saveToken } from '../github/storage';
 
 const API: string = import.meta.env.VITE_GITHUB_API ?? DEFAULT_API;
@@ -80,12 +81,50 @@ function TokenForm({
         <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Remember it in this
         browser. Otherwise it is forgotten when you close the tab.
       </label>
-      <p className="muted">The token is sent only to GitHub.</p>
+      {remember && (
+        <p className="notice">
+          Do not do this on a shared computer. Other pages under <strong>{window.location.host}</strong> could also read a
+          remembered token. “Forget token”, on the next page, removes it.
+        </p>
+      )}
       <div>
         <button type="submit" className="primary" disabled={token.trim() === ''}>
           Connect
         </button>
       </div>
+      <section className="choice" aria-label="Your token and privacy">
+        <h3>Your token and privacy</h3>
+        <ul>
+          <li>
+            <strong>This site has no server.</strong> Your token stays in your browser and is sent only to GitHub. The people
+            who run this site never receive it.
+          </li>
+          <li>
+            <strong>It opens only what you allow.</strong> Limit the token to your config repository and give it an expiry
+            date. You can revoke it on GitHub at any time.
+          </li>
+          <li>
+            <strong>Everyone works separately.</strong> Other people using this site cannot see your token or uncommitted
+            changes. Commits are visible to anyone who can see your repository.
+          </li>
+        </ul>
+        <details>
+          <summary>Working on the same keymap, and what stays in this browser</summary>
+          <ul>
+            <li>
+              If someone else changes the same keymap on GitHub while you edit it, your commit is refused instead of
+              overwriting theirs. You keep your changes, but have to redo them on the latest version.
+            </li>
+            <li>Open a keymap in one tab only. Two tabs share one saved queue, and the last one to change it wins.</li>
+            <li>
+              Queued changes and the name of the last repository you opened stay in this browser, even after the token is
+              forgotten.
+            </li>
+            <li>As with any site, you trust the code it runs. You can also run this editor on your own computer.</li>
+          </ul>
+        </details>
+        <HelpLink section="queue">How queueing, committing and firmware downloads work</HelpLink>
+      </section>
     </form>
   );
 }

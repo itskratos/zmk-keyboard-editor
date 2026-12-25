@@ -50,6 +50,19 @@ code, .code { font-family: ui-monospace, monospace; font-size: 0.85rem; }
 .welcome textarea { display: block; width: 100%; height: 16rem; margin: 0.5rem 0; font-family: ui-monospace, monospace; font-size: 0.85rem; }
 .welcome footer { margin-top: 3rem; }
 
+/* Guide (help.html) */
+.help { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; line-height: 1.55; }
+.help h1 { font-size: 2rem; }
+.help section { margin-top: 2.25rem; scroll-margin-top: 1rem; }
+.help li { margin: 0.3rem 0; }
+.help > nav ul { columns: 16rem; padding: 0.75rem 1rem 0.75rem 2rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.help h3 { margin-top: 1.25rem; scroll-margin-top: 1rem; }
+.help b { font-weight: 600; }
+.help .table { margin: 0.75rem 0; overflow-x: auto; }
+.help table { width: 100%; min-width: 30rem; border-collapse: collapse; }
+.help th, .help td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.help footer { margin-top: 2.5rem; }
+
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); background: var(--surface); }
 .toolbar .name { flex: 1; min-width: 10rem; overflow-wrap: anywhere; }
 .editor { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 1.5rem; padding: 1rem; }
@@ -88,6 +101,9 @@ code, .code { font-family: ui-monospace, monospace; font-size: 0.85rem; }
 /* GitHub */
 .github-open { display: grid; gap: 0.9rem; max-width: 40rem; }
 .github-open > * { margin: 0; }
+.github-open .choice ul { display: grid; gap: 0.4rem; margin: 0; padding-left: 1.2rem; }
+.github-open .choice details ul { margin-top: 0.5rem; }
+.github-open .choice h3 { margin: 0; font-size: 1rem; }
 .build { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); }
 .build p { margin: 0; }
 .build .entry-actions { margin-left: auto; }

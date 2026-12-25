@@ -41,6 +41,7 @@ import { CommitDialog, QueueDialog, QueueView } from './CommitDialog';
 import { Combos, type EntryChange } from './Combos';
 import { ConditionalLayers } from './ConditionalLayers';
 import { Encoders } from './Encoders';
+import { HelpLink } from './HelpLink';
 import { Keyboard } from './Keyboard';
 import { DeleteLayerDialog, LayerNameDialog } from './LayerDialogs';
 import { Macros } from './Macros';
@@ -303,6 +304,7 @@ export function Editor({
           )}
           {dirty && <span className="muted"> ({github ? 'changes not queued' : 'unsaved changes'})</span>}
         </strong>
+        <HelpLink>Help</HelpLink>
         <button type="button" disabled={history.position === 0} onClick={() => step(-1)}>
           Undo
         </button>

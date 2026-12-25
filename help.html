@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="A short guide to the ZMK keymap editor: the commit queue, generating files, firmware builds and more." />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+    <title>Guide - ZMK keymap editor</title>
+  </head>
+  <!-- Text in <b> is the name of something in the editor; test/help.test.ts checks that it exists. -->
+  <body>
+    <main class="help">
+      <header>
+        <h1>Guide</h1>
+        <p>A short tour of what this editor adds to visual keymap editing. <a href="./">Open the editor</a></p>
+      </header>
+      <nav aria-label="Contents">
+        <ul>
+          <li><a href="#ways">Which way to work?</a></li>
+          <li><a href="#generate">Generate files without committing</a></li>
+          <li><a href="#queue">Queue changes for one commit</a></li>
+          <li><a href="#firmware">Builds and firmware</a></li>
+          <li><a href="#branches">Use any branch</a></li>
+          <li><a href="#safe">What keeps your keymap safe</a></li>
+          <li><a href="#editing">Editing extras</a></li>
+          <li><a href="#token">GitHub token and privacy</a></li>
+          <li><a href="#limits">Limits</a></li>
+        </ul>
+      </nav>
+
+      <section id="ways">
+        <h2>Which way to work?</h2>
+        <div class="table">
+          <table>
+            <thead>
+              <tr><th scope="col">Start with</th><th scope="col">Good for</th><th scope="col">How you get the result</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><b>Open a file</b></td>
+                <td>A keymap on your computer</td>
+                <td><b>Save…</b> writes to the same file in Chrome and Edge. Other browsers download a copy.</td>
+              </tr>
+              <tr>
+                <td><b>Open from GitHub</b></td>
+                <td>Any branch of your ZMK config repository</td>
+                <td><b>Commit…</b> starts the firmware build, and you download the firmware here.</td>
+              </tr>
+              <tr>
+                <td><b>Paste a keymap</b></td>
+                <td>A quick edit, without giving access to anything</td>
+                <td>Copy or download the result.</td>
+              </tr>
+              <tr>
+                <td><b>Try the demo</b></td>
+                <td>Looking around</td>
+                <td>Nothing to set up.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="generate">
+        <h2>Generate files without committing</h2>
+        <p>
+          <b>Generate files</b> shows exactly what saving or committing would write. It never saves, commits or starts a build,
+          and your edits stay as they are.
+        </p>
+        <ul>
+          <li><b>Changes</b> shows what is different, and <b>Full file</b> shows everything.</li>
+          <li><b>Copy</b> or <b>Download</b> a single file, or use <b>Download all as zip</b>.</li>
+          <li>With GitHub, this includes changes that you have not queued yet.</li>
+        </ul>
+      </section>
+
+      <section id="queue">
+        <h2>Queue changes for one commit</h2>
+        <p>With a keymap from GitHub, you can collect several changes, each with its own message, and commit them together. That starts one firmware build instead of one for every change.</p>
+        <ol>
+          <li>Make a change and choose <b>Queue change…</b>, describe it, then choose <b>Add to queue</b>. Nothing is committed yet.</li>
+          <li>Repeat as often as you like. The <b>Queue</b> tab lists everything and lets you change a message.</li>
+          <li><b>Commit…</b> first shows you the final message and all changes. Edit the message or add to it, then choose <b>Commit</b>, or <b>Cancel</b> to go back.</li>
+        </ol>
+        <p>Three queued changes become one commit message like this:</p>
+        <pre class="code">Update keymap
+
+- Move Escape to the left thumb
+- Add a combo for Caps Word
+- Shorten the home row mod delay</pre>
+        <ul>
+          <li>The queue stays in your browser until you commit, even if you close the page. Changes you have not queued are lost.</li>
+          <li>If you commit with changes that are not queued, you choose whether to include them.</li>
+          <li><b>Unqueue</b> takes back the last queued change, but keeps the edit. <b>Merge into next</b> joins an earlier one with the one after it.</li>
+          <li>For a single change you can skip the queue and choose <b>Commit…</b> directly.</li>
+        </ul>
+      </section>
+
+      <section id="firmware">
+        <h2>Builds and firmware</h2>
+        <p>GitHub builds the firmware in your repository. The bar at the top of the editor follows the build.</p>
+        <ul>
+          <li><b>Download firmware</b> appears when the build has passed. The zip and the folder in it are named after the day of the build and the commit, for example <code>2026-12-25-firmware-a1b2c3d</code>.</li>
+          <li><b>Rebuild</b> builds the last commit again without a new one, for example to use a newer ZMK version. The workflow in your repository has to allow being started by hand.</li>
+        </ul>
+        <h3 id="branches">Use any branch</h3>
+        <p>
+          You are not limited to the main branch. After choosing the repository, pick any of its branches under <b>Branch</b>.
+          The keymap is opened from that branch, and commits, builds and <b>Rebuild</b> use it too. Other branches are not
+          touched, and each branch has its own queue.
+        </p>
+        <ul>
+          <li>To try something without touching your main keymap, create a branch on GitHub first. New branches cannot be created here.</li>
+          <li>The branch needs a workflow that builds firmware and runs on that branch. If no build starts, the editor says why.</li>
+        </ul>
+      </section>
+
+      <section id="safe">
+        <h2>What keeps your keymap safe</h2>
+        <ul>
+          <li><strong>Only your edit changes.</strong> Comments, <code>#define</code>s and the layout of the file stay as you wrote them.</li>
+          <li><strong>You see changes first</strong>, before saving or committing.</li>
+          <li><b>Undo</b> and <b>Redo</b> cover every kind of edit.</li>
+          <li><strong>Nobody’s work is overwritten.</strong> If the keymap was changed elsewhere in the meantime, saving or committing is refused.</li>
+          <li><strong>Unclear parts are read-only.</strong> What cannot be edited safely is kept exactly as it is, with a reason.</li>
+        </ul>
+      </section>
+
+      <section id="editing">
+        <h2>Editing extras</h2>
+        <ul>
+          <li><strong>Layers:</strong> moving or deleting one updates everything that refers to it by number.</li>
+          <li><strong>Macros:</strong> <b>Add text</b> turns text into key presses. Do not use it for passwords, because anyone who can see the keymap can read them.</li>
+          <li><strong>Behaviors:</strong> renaming one updates every key that uses it. <b>Change a ZMK behavior</b> adjusts built-in ones, such as the timing of mod-taps.</li>
+          <li><strong>Keyboard picture:</strong> choose another under <b>Keyboard layout</b>, or use <b>Load layout file…</b> for your own.</li>
+        </ul>
+      </section>
+
+      <section id="token">
+        <h2>GitHub token and privacy</h2>
+        <ul>
+          <li>This site has no server. Your token and keymap stay in your browser and are sent only to GitHub.</li>
+          <li>Use a token for your config repository only, with an expiry date.</li>
+          <li>The token is forgotten when you close the tab, unless you let the browser remember it. <b>Forget token</b> removes it. Do not let a shared computer remember it.</li>
+          <li>Open a keymap in one tab only, because tabs share the saved queue.</li>
+        </ul>
+      </section>
+
+      <section id="limits">
+        <h2>Limits</h2>
+        <ul>
+          <li>Content made with helpers such as <code>ZMK_COMBO</code> or <code>ZMK_MACRO</code> is read-only or not listed.</li>
+          <li>Files that your keymap includes are not read.</li>
+          <li>Two versions of a keymap cannot be merged here.</li>
+          <li>If you saved changes with ZMK Studio, the keyboard uses those instead of the keymap in new firmware until you restore the stock settings in Studio.</li>
+        </ul>
+      </section>
+      <footer><a href="./">Open the editor</a></footer>
+    </main>
+  </body>
+</html>

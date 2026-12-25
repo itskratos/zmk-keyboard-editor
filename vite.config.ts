@@ -29,6 +29,7 @@ export default defineConfig({
   // Relative by default, so one build works from any GitHub Pages subpath.
   // Set BASE_PATH (e.g. "/my-repo/") to force an absolute base.
   base: process.env.BASE_PATH ?? './',
+  build: { rolldownOptions: { input: ['index.html', 'help.html'] } },
   plugins: [react(), contentSecurityPolicy()],
   test: { environment: 'node', include: ['test/**/*.test.ts'], testTimeout: 120_000 },
 });
