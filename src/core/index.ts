@@ -36,6 +36,7 @@ export {
   type LooseBinding,
   mayHideEntries,
   type NumberCell,
+  numberCells,
   parseLooseBinding,
   type PropertyChanges,
   readCombos,
@@ -44,3 +45,16 @@ export {
   setProperties,
 } from './entries';
 export { freeName } from './source-format';
+export * from './behavior-types';
+export * from './macros';
+export {
+  addBehavior,
+  addReconfiguration,
+  type BehaviorChange,
+  changeBehavior,
+  CREATABLE_TYPES,
+  type CustomBehavior,
+  readCustomBehaviors,
+  readReconfigurations,
+  type Reconfiguration,
+} from './custom';

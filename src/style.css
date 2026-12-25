@@ -70,6 +70,16 @@ code, .code { font-family: ui-monospace, monospace; font-size: 0.85rem; }
 .key[aria-pressed='true'] .cap { border: 2px solid var(--accent); background: var(--added); }
 .binding-button { justify-self: start; }
 .times { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); align-items: end; gap: 0.75rem; }
+/* Macros and behaviors */
+.slot, .steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.slot > span { min-width: 9rem; }
+.steps { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { padding: 0.35rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; counter-increment: step; }
+.steps li::before { content: counter(step); min-width: 1.4rem; color: var(--muted); }
+.steps li.control { background: var(--surface); }
+.steps .entry-actions { margin-left: auto; }
+.short { width: 5rem; }
+.entry-text code { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 .encoders { display: grid; gap: 0.6rem; }
 .encoders p { margin: 0; }
 .encoder-list { display: flex; flex-wrap: wrap; gap: 0.75rem; }

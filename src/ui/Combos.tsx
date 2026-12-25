@@ -15,8 +15,7 @@ import { keyLabel, type LabelContext } from '../editor/labels';
 import { layerIndex, type LayerOption } from '../editor/layers';
 import { BindingEditor } from './BindingEditor';
 import { Dialog } from './Dialog';
-import { describeLayer, KeyMap, LayerChecks, LayerFilter } from './EntryParts';
-import { Keyboard } from './Keyboard';
+import { describeLayer, KeyMap, LayerChecks, LayerFilter, PositionPicker, positionsOf } from './EntryParts';
 
 export interface EntryChange {
   readonly name: string;
@@ -26,8 +25,6 @@ export interface EntryChange {
 }
 
 const cells = (list: readonly string[]): string => `<${list.join(' ')}>`;
-const positionsOf = (list: readonly NumberCell[]): ReadonlySet<number> =>
-  new Set(list.flatMap(({ value }) => value ?? []));
 
 export function Combos({
   context,
@@ -160,14 +157,6 @@ function ComboDialog({
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const outside = positions.filter(({ value }) => value === null || value >= layout.keys.length);
-  const toggle = (key: number): void =>
-    setPositions((old) => {
-      const rest = old.filter(({ value }) => value !== key);
-      if (rest.length < old.length) return rest;
-      const at = rest.findIndex(({ value }) => value !== null && value > key);
-      return rest.toSpliced(at === -1 ? rest.length : at, 0, { text: String(key), value: key });
-    });
   const validTime = (text: string, before: string | null | undefined): boolean =>
     text.trim() === '' || /^\d+$/.test(text.trim()) || text === before;
   const problem =
@@ -213,24 +202,7 @@ function ComboDialog({
           </label>
           <div className="field">
             Keys to press together
-            <Keyboard
-              layout={layout}
-              bindings={base?.bindings?.items ?? []}
-              context={context}
-              editable
-              selected={positionsOf(positions)}
-              onSelect={toggle}
-            />
-            {outside.length > 0 && (
-              <p>
-                Not on this keyboard layout:{' '}
-                {outside.map((cell) => (
-                  <button key={cell.text} type="button" onClick={() => setPositions(positions.filter((other) => other !== cell))}>
-                    Remove {cell.text}
-                  </button>
-                ))}
-              </p>
-            )}
+            <PositionPicker layout={layout} base={base} context={context} value={positions} onChange={setPositions} />
           </div>
           <div className="field">
             Result

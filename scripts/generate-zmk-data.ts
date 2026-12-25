@@ -41,6 +41,12 @@ const behaviors = walk(join(app, 'dts/behaviors'))
     return [...text.matchAll(/((?:\w+\s*:\s*)+)\w+\s*\{([^{}]*)\}/g)].flatMap(([, labels, body]) => {
       const compatible = /compatible\s*=\s*"(zmk,(?:behavior|macro)[^"]*)"/.exec(body!)?.[1];
       if (!compatible) return [];
+      // Defaults that a keymap can change with `&label { ... }`.
+      const settings = Object.fromEntries(
+        [...body!.matchAll(/^\s*([a-z][\w-]*)\s*(?:=\s*([^;]*))?;/gm)]
+          .filter(([, name]) => !['compatible', 'display-name', 'bindings'].includes(name!))
+          .map(([, name, value]) => [name!, value?.replace(/\s+/g, ' ').trim() ?? true]),
+      );
       const names = labels!.match(/\w+/g)!.filter((label) => label !== 'name');
       return names.map((label) => ({
           label,
@@ -48,6 +54,7 @@ const behaviors = walk(join(app, 'dts/behaviors'))
           name: /display-name\s*=\s*"([^"]*)"/.exec(body!)?.[1] ?? null,
           cells: Number(/#binding-cells\s*=\s*<(\d+)>/.exec(body!)?.[1] ?? 0),
           sensor: body!.includes('#sensor-binding-cells'),
+          settings,
         }));
     });
   });

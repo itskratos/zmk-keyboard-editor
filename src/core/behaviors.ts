@@ -34,6 +34,8 @@ export interface BuiltinBehavior {
   readonly name: string | null;
   readonly cells: number;
   readonly sensor: boolean;
+  /** Settings that ZMK gives it, as written there. */
+  readonly settings: Readonly<Record<string, string | boolean | undefined>>;
 }
 
 /** Kinds that cover all cells of a behavior: a command and its optional value. */

@@ -1,4 +1,4 @@
-import type { BehaviorInfo, KeymapDocument, LooseBinding, ParamKind } from '../core';
+import { type BehaviorInfo, type KeymapDocument, type LooseBinding, type ParamKind, PLACEHOLDER } from '../core';
 import { findKeycode } from '../data';
 import { COMMAND_ALIASES, COMMANDS } from '../data/commands';
 
@@ -83,6 +83,7 @@ export const labelContext = (
 
 export function paramLabel(kind: ParamKind, texts: readonly string[], context: LabelContext): Label {
   const [text = ''] = texts;
+  if (text === PLACEHOLDER) return { text: 'parameter' };
   const defined = context.document.defines.some((define) => define.name === text);
   const unknown = (what: string): Label =>
     defined || context.mayBeElsewhere ? { text } : { text, problem: `${text} is not a known ${what}` };
@@ -116,7 +117,8 @@ export function paramLabel(kind: ParamKind, texts: readonly string[], context: L
     default: {
       const name = text.replace(/\s*\([^]*$/, '');
       const command = COMMANDS[kind]?.find((c) => c.code === (COMMAND_ALIASES[name] ?? name));
-      if (!command) return /^[A-Z]\w*$/.test(text) ? unknown('command') : { text: texts.join(' ') };
+      // `RGB_TOG_CMD` and the like are the bare numbers behind the commands.
+      if (!command) return /^[A-Z]\w*$/.test(text) && !text.endsWith('_CMD') ? unknown('command') : { text: texts.join(' ') };
       if (command.value === 'hsb') {
         const color = parseHsb(text);
         return { text: command.short, ...(color && { color: cssColor(color) }) };

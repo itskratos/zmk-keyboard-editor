@@ -45,9 +45,17 @@ export interface LooseBinding {
   readonly alias?: { readonly name: string; readonly definedAs: string };
 }
 
-export type EntryKind = 'combo' | 'conditional-layer';
+export type EntryKind = 'combo' | 'conditional-layer' | 'behavior' | 'macro';
 
-const CONTAINERS: Record<EntryKind, { compatible: string; name: string; required: readonly string[]; what: string }> = {
+interface Container {
+  /** Null if ZMK does not care where the entries are, only the name matters then. */
+  readonly compatible: string | null;
+  readonly name: string;
+  readonly required: readonly string[];
+  readonly what: string;
+}
+
+const CONTAINERS: Record<EntryKind, Container> = {
   combo: {
     compatible: 'zmk,combos',
     name: 'combos',
@@ -60,9 +68,11 @@ const CONTAINERS: Record<EntryKind, { compatible: string; name: string; required
     required: ['if-layers', 'then-layer'],
     what: 'conditional layer',
   },
+  behavior: { compatible: null, name: 'behaviors', required: [], what: 'behavior' },
+  macro: { compatible: null, name: 'macros', required: [], what: 'macro' },
 };
 
-const propertyOf = (node: DtNode, name: string): DtProperty | undefined =>
+export const propertyOf = (node: DtNode, name: string): DtProperty | undefined =>
   node.properties.findLast((property) => property.name === name);
 const cellsOf = (node: DtNode, name: string): CellText[] => {
   const value = propertyOf(node, name)?.value;
@@ -75,13 +85,21 @@ const hasCompatible = (node: DtNode, compatible: string): boolean =>
 function containersOf(document: KeymapDocument, kind: EntryKind): number[] {
   const { nodes } = document;
   const inRoot = (node: DtNode): boolean => node.parent !== null && nodes[node.parent]!.name === '/';
+  const { compatible, name } = CONTAINERS[kind];
   const names = new Set(
-    nodes.filter((n) => inRoot(n) && hasCompatible(n, CONTAINERS[kind].compatible)).map((n) => n.name),
+    compatible === null ? [name] : nodes.filter((n) => inRoot(n) && hasCompatible(n, compatible)).map((n) => n.name),
   );
   return nodes.flatMap((node, i) => (inRoot(node) && names.has(node.name) ? [i] : []));
 }
 
 /** Code that is not understood but looks like it holds entries of this kind. */
+const HINTS: Record<EntryKind, RegExp> = {
+  combo: /zmk,combos|combo/i,
+  'conditional-layer': /zmk,conditional-layers/,
+  behavior: /zmk,behavior-(?!macro)|ZMK_(?:BEHAVIOR|HOLD_TAP|MOD_MORPH|TAP_DANCE|STICKY_KEY)/,
+  macro: /zmk,behavior-macro|ZMK_MACRO/,
+};
+
 function hiddenEntries(document: KeymapDocument, kind: EntryKind): boolean {
   const { nodes, source, protectedRanges, layers } = document;
   const containers = containersOf(document, kind).map((i) => nodes[i]!.range);
@@ -90,13 +108,12 @@ function hiddenEntries(document: KeymapDocument, kind: EntryKind): boolean {
     (range) =>
       !layerRanges.some((layer) => contains(layer, range)) &&
       (containers.some((container) => contains(container, range)) ||
-        source.slice(range.start, range.end).includes(CONTAINERS[kind].compatible) ||
-        (kind === 'combo' && /combo/i.test(source.slice(range.start, range.end)))),
+        HINTS[kind].test(source.slice(range.start, range.end))),
   );
 }
 
 function readEntries(document: KeymapDocument, kind: EntryKind): (Entry & { source: DtNode })[] {
-  const { nodes, protectedRanges, directives } = document;
+  const { nodes } = document;
   const containers = containersOf(document, kind);
   const several = new Set(containers.map((i) => nodes[i]!.name)).size > 1;
   const children = nodes.flatMap((node, i) =>
@@ -105,23 +122,25 @@ function readEntries(document: KeymapDocument, kind: EntryKind): (Entry & { sour
   return children.map(({ node, i }) => {
     const { what, required } = CONTAINERS[kind];
     const has = (name: string): boolean => (propertyOf(node, name)?.value?.text.trim() ?? '') !== '';
-    let readOnly: string | null = null;
-    if (several) readOnly = `The file has several ${what} sections, and ZMK only uses one of them`;
-    else if (protectedRanges.some((range) => overlaps(range, node.range))) {
-      readOnly = 'It depends on code that cannot be edited here';
-    } else if (directives.some((range) => overlaps(range, node.range))) {
-      readOnly = 'It contains a preprocessor directive';
-    } else if (
-      children.some((other) => other.i !== i && other.node.name === node.name) ||
-      nodes.some((other) => node.labels.some((label) => other.name === `&${label}`))
-    ) {
-      readOnly = 'It is defined in several places';
-    } else {
-      const missing = required.find((name) => !has(name));
-      if (missing) readOnly = `It has no "${missing}"`;
-    }
+    const missing = required.find((name) => !has(name));
+    const readOnly = several
+      ? `The file has several ${what} sections, and ZMK only uses one of them`
+      : (readOnlyReason(document, i, children.map((child) => child.i)) ??
+        (missing === undefined ? null : `It has no "${missing}"`));
     return { node: i, name: node.name, readOnly, source: node };
   });
+}
+
+/** Why a node cannot be edited safely. `siblings` are nodes that are the same one if the names match. */
+export function readOnlyReason(document: KeymapDocument, position: number, siblings: readonly number[]): string | null {
+  const { nodes, protectedRanges, directives } = document;
+  const node = nodes[position]!;
+  if (protectedRanges.some((range) => overlaps(range, node.range))) return 'It depends on code that cannot be edited here';
+  if (directives.some((range) => overlaps(range, node.range))) return 'It contains a preprocessor directive';
+  const twice =
+    siblings.some((i) => i !== position && nodes[i]!.name === node.name) ||
+    nodes.some((other) => node.labels.some((label) => other.name === `&${label}`));
+  return twice ? 'It is defined in several places' : null;
 }
 
 function numberCell(document: KeymapDocument, { text }: CellText): NumberCell {
@@ -130,6 +149,10 @@ function numberCell(document: KeymapDocument, { text }: CellText): NumberCell {
   const value = matching.length === 1 && !matching[0]!.conditional ? matching[0]!.value : '';
   return { text, value: /^\d+$/.test(value) ? Number(value) : null };
 }
+
+/** Numbers of a property value such as `<1 2 THUMB>`. */
+export const numberCells = (document: KeymapDocument, text: string): NumberCell[] =>
+  splitCells(text).map((cell) => numberCell(document, cell));
 
 export function parseLooseBinding(document: KeymapDocument, text: string): LooseBinding | null {
   const [first, ...rest] = splitCells(text);
@@ -180,9 +203,9 @@ export const mayHideEntries = hiddenEntries;
 
 // --- Editing ----------------------------------------------------------------------
 
-const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+export const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 /** Everything about the nodes that an edit elsewhere must leave alone. */
-const describeNode = (nodes: readonly DtNode[], node: DtNode, ignore: readonly string[] = []): string =>
+export const describeNode = (nodes: readonly DtNode[], node: DtNode, ignore: readonly string[] = []): string =>
   JSON.stringify([
     node.name,
     node.labels,
@@ -193,8 +216,13 @@ const describeNode = (nodes: readonly DtNode[], node: DtNode, ignore: readonly s
   ]);
 
 /** Check a changed node, and that every other node is the same as before. */
-function onlyNodeChanged(position: number, name: string, changes: PropertyChanges): Verify {
-  const ignore = Object.keys(changes);
+export function onlyNodeChanged(
+  position: number,
+  name: string,
+  changes: PropertyChanges,
+  alsoIgnore: readonly string[] = [],
+): Verify {
+  const ignore = [...Object.keys(changes), ...alsoIgnore];
   return (before, after) => {
     if (before.nodes.length !== after.nodes.length) return 'The edit changes the structure of the file';
     for (const [i, old] of before.nodes.entries()) {
@@ -210,7 +238,7 @@ function onlyNodeChanged(position: number, name: string, changes: PropertyChange
   };
 }
 
-function checkValues(node: DtNode, changes: PropertyChanges): string | null {
+export function checkValues(node: DtNode, changes: PropertyChanges): string | null {
   for (const [name, wanted] of Object.entries(changes)) {
     const found = node.properties.filter((property) => property.name === name);
     const last = found.at(-1);
@@ -225,7 +253,9 @@ function checkValues(node: DtNode, changes: PropertyChanges): string | null {
   return null;
 }
 
-const plain = (value: string): boolean => !/[;{}#"]|\/\/|\/\*/.test(value);
+/** Text that cannot end the property early: numbers, bindings and names, or a single string. */
+export const plain = (value: string): boolean =>
+  /^"[^"\\\r\n]*"$/.test(value) || !/[;{}#"]|\/\/|\/\*/.test(value);
 
 /** Set, add and remove properties of one node, touching only those properties. */
 export function setProperties(
@@ -291,7 +321,7 @@ function nameRange(source: string, node: DtNode): SourceRange | null {
 }
 
 /** The property plus its line, or the space before it if it shares a line. */
-function removalRange(source: string, node: DtNode, range: SourceRange): SourceRange {
+export function removalRange(source: string, node: DtNode, range: SourceRange): SourceRange {
   const start = lineStart(source, range.start);
   const after = /^[ \t]*\r?\n/.exec(source.slice(range.end))?.[0].length;
   if (isBlankBefore(source, range.start) && after !== undefined && start > node.range.start) {
@@ -306,7 +336,9 @@ function additionEdit({ source }: KeymapDocument, node: DtNode, additions: reado
   const last = node.properties.at(-1);
   if (!last) {
     const at = node.range.start + source.slice(node.range.start).indexOf('{') + 1;
-    return { start: at, end: at, newText: ` ${additions.join(' ')}` };
+    const multiline = /^[ \t]*\r?\n/.test(source.slice(at));
+    const before = multiline ? `${newlineOf(source)}${indentAt(source, node.range.start)}    ` : ' ';
+    return { start: at, end: at, newText: additions.map((text) => before + text).join('') };
   }
   const separator = isBlankBefore(source, last.range.start)
     ? newlineOf(source) + indentAt(source, last.range.start)
@@ -321,6 +353,7 @@ export function addEntry(
   kind: EntryKind,
   name: string,
   properties: Readonly<Record<string, string | true>>,
+  label?: string,
 ): EditResult {
   const { source, nodes } = document;
   const { compatible, name: containerName, what } = CONTAINERS[kind];
@@ -328,17 +361,20 @@ export function addEntry(
     if (value !== true && !plain(value)) return failure('invalid-result', `The value of "${key}" is not valid`);
   }
   const containers = containersOf(document, kind);
+  if (label !== undefined && (!/^[A-Za-z_]\w*$/.test(label) || nodes.some((n) => n.labels.includes(label)))) {
+    return failure('invalid-result', `The name ${label} is not valid or already used`);
+  }
   if (new Set(containers.map((i) => nodes[i]!.name)).size > 1) {
     return failure('read-only', `The file has several ${what} sections, and ZMK only uses one of them`);
   }
-  if (containers.length === 0 && hiddenEntries(document, kind)) {
+  if (compatible !== null && containers.length === 0 && hiddenEntries(document, kind)) {
     return failure('read-only', `The file seems to define its ${what}s in code that cannot be edited here`);
   }
   const eol = newlineOf(source);
   const id = freeName(document, name, what.replace(' ', '_'));
   const lines = Object.entries(properties).map(([key, value]) => (value === true ? `${key};` : `${key} = ${value};`));
   const entry = (indent: string, unit: string): string =>
-    [`${indent}${id} {`, ...lines.map((line) => indent + unit + line), `${indent}};`].join(eol);
+    [`${indent}${label === undefined ? '' : `${label}: `}${id} {`, ...lines.map((line) => indent + unit + line), `${indent}};`].join(eol);
 
   let edit: TextEdit;
   const container = containers.at(-1);
@@ -366,9 +402,8 @@ export function addEntry(
     const indent = indentAt(source, keymap.range.start);
     const unit = indent === '' ? '    ' : indent;
     const text = [
-      `${freeName(document, containerName, containerName)} {`,
-      `${indent}${unit}compatible = "${compatible}";`,
-      '',
+      `${compatible === null ? containerName : freeName(document, containerName, containerName)} {`,
+      ...(compatible === null ? [] : [`${indent}${unit}compatible = "${compatible}";`, '']),
       entry(indent + unit, unit),
       `${indent}};`,
       '',
@@ -379,9 +414,11 @@ export function addEntry(
   return applyEdits(parser, document, [edit], (before, after) => {
     const added = after.nodes.filter((n) => n.name === id);
     const oldNodes = before.nodes.map((n) => describeNode(before.nodes, n));
-    const extra = after.nodes.filter((n) => !(n.name === id || (container === undefined && hasCompatible(n, compatible))));
+    const isContainer = (n: DtNode): boolean =>
+      container === undefined && (compatible === null ? n === after.nodes[added[0]?.parent ?? -1] : hasCompatible(n, compatible));
+    const extra = after.nodes.filter((n) => !(n.name === id || isContainer(n)));
     const same = JSON.stringify(extra.map((n) => describeNode(after.nodes, n))) === JSON.stringify(oldNodes);
-    if (added.length !== 1 || !same || containersOf(after, kind).length !== Math.max(1, containers.length)) {
+    if (added.length !== 1 || !same || added[0]!.labels.join() !== (label ?? '') || containersOf(after, kind).length !== Math.max(1, containers.length)) {
       return `The ${what} could not be added safely`;
     }
     return checkValues(added[0]!, properties);

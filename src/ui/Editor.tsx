@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  addBehavior,
   addEntry,
   addLayer,
+  addReconfiguration,
   addSensorBinding,
+  changeBehavior,
   deleteEntry,
   deleteLayer,
   type EditResult,
@@ -31,6 +34,7 @@ import type { GitHubFile } from '../github/open';
 import { saveQueue } from '../github/storage';
 import { labelContext } from '../editor/labels';
 import { layerOptions } from '../editor/layers';
+import { type BehaviorEdit, Behaviors } from './Behaviors';
 import { BindingEditor, type NewBinding } from './BindingEditor';
 import { BuildStatus } from './BuildStatus';
 import { CommitDialog, QueueDialog, QueueView } from './CommitDialog';
@@ -39,6 +43,7 @@ import { ConditionalLayers } from './ConditionalLayers';
 import { Encoders } from './Encoders';
 import { Keyboard } from './Keyboard';
 import { DeleteLayerDialog, LayerNameDialog } from './LayerDialogs';
+import { Macros } from './Macros';
 import { Review, type ReviewMode } from './Review';
 import type { Source } from './Welcome';
 
@@ -57,12 +62,15 @@ interface History {
   readonly position: number;
 }
 
-type View = 'layers' | 'combos' | 'conditional-layers' | 'queue';
+type View = 'layers' | 'combos' | 'conditional-layers' | 'macros' | 'behaviors' | 'queue';
 const VIEWS: readonly (readonly [View, string])[] = [
   ['layers', 'Layers'],
   ['combos', 'Combos'],
   ['conditional-layers', 'Conditional layers'],
+  ['macros', 'Macros'],
+  ['behaviors', 'Behaviors'],
 ];
+const BUILTIN_LABELS: ReadonlySet<string> = new Set(BUILTIN_BEHAVIORS.map(({ label }) => label));
 const NEW_ENCODER = { text: '&inc_dec_kp C_VOL_UP C_VOL_DN', behavior: 'inc_dec_kp', params: [{ text: 'C_VOL_UP' }, { text: 'C_VOL_DN' }] };
 
 const FROM_TEXT = 'from-text';
@@ -126,7 +134,8 @@ export function Editor({
   const dirty = (github && queueKept ? unqueued : changed) && document.source !== exported;
   const position = Math.min(selected, document.layers.length - 1);
   const layer = document.layers[position];
-  const keyCount = document.layers.find((l) => l.bindings?.certain)?.bindings?.items.length ?? 0;
+  const certainLayer = document.layers.find((l) => l.bindings?.certain);
+  const keyCount = certainLayer?.bindings?.items.length ?? 0;
 
   const layouts = useMemo(() => {
     const known = layoutsFor(file.name, keyCount);
@@ -199,6 +208,13 @@ export function Editor({
     withIncludes(kinds, (from) =>
       setProperties(parser, from, entry.node, properties, name === entry.name ? undefined : freeName(from, name, 'entry')),
     );
+  const behaviorActions = {
+    onAdd: (compatible: string, { kinds, ...change }: BehaviorEdit) =>
+      withIncludes(kinds, (from) => addBehavior(parser, from, compatible, change, BUILTIN_LABELS)),
+    onChange: (node: number, { kinds, ...change }: BehaviorEdit) =>
+      withIncludes(kinds, (from) => changeBehavior(parser, from, node, change, BUILTIN_LABELS)),
+    onDelete: (node: number) => attempt(deleteEntry(parser, document, node)),
+  };
   /** For actions without a dialog that could show the error. */
   const attempt = (result: EditResult): void => {
     const error = commit(result);
@@ -367,7 +383,7 @@ export function Editor({
               context={context}
               layout={layout}
               options={options}
-              base={document.layers.find((l) => l.bindings?.certain)}
+              base={certainLayer}
               onAdd={(change) => addEntryOf('combo', change)}
               onChange={changeEntry}
               onDelete={({ node }) => attempt(deleteEntry(parser, document, node))}
@@ -380,6 +396,19 @@ export function Editor({
               onAdd={(change) => addEntryOf('conditional-layer', change)}
               onChange={changeEntry}
               onDelete={({ node }) => attempt(deleteEntry(parser, document, node))}
+            />
+          )}
+          {view === 'macros' && <Macros context={context} layout={layout} base={certainLayer} {...behaviorActions} />}
+          {view === 'behaviors' && (
+            <Behaviors
+              context={context}
+              layout={layout}
+              base={certainLayer}
+              builtins={BUILTIN_BEHAVIORS}
+              onConfigure={({ kinds, ...change }) =>
+                withIncludes(kinds, (from) => addReconfiguration(parser, from, change))
+              }
+              {...behaviorActions}
             />
           )}
           {view === 'layers' && layer && (

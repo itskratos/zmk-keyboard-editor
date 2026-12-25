@@ -4,10 +4,10 @@ A keymap editor for [ZMK](https://zmk.dev) that runs entirely in the browser: no
 server, no accounts, no analytics. It can be run locally or hosted as static
 files, for example on GitHub Pages.
 
-You can open a keymap (file, pasted text or a demo), edit keys, encoders, combos
-and conditional layers, manage layers, and save or export the result. It can also
-commit to your ZMK config repository on GitHub and fetch the firmware built there.
-Editing macros and behaviors is not there yet; that content is kept as it is.
+You can open a keymap (file, pasted text or a demo), edit keys, encoders, combos,
+conditional layers, macros and behaviors, manage layers, and save or export the
+result. It can also commit to your ZMK config repository on GitHub and fetch the
+firmware built there.
 
 ## Using it
 
@@ -23,6 +23,14 @@ Editing macros and behaviors is not there yet; that content is kept as it is.
   be done reliably, the operation is refused with a reason.
 - **Combos and conditional layers** that are defined twice, inside `#if` blocks or
   by macros such as `ZMK_COMBO` are read-only or not listed.
+- **Macros.** Steps are actions, typed text or controls such as "press and keep
+  holding". A value in a step can come from the key that uses the macro (parameter 1
+  or 2). Text assumes a US keyboard layout on the computer.
+- **Behaviors.** Create hold-taps, mod-morphs, tap dances, sticky keys and others, or
+  change the settings of ZMK's own, such as `&mt`. Renaming one updates every use;
+  one that is in use cannot be deleted.
+- Macros and behaviors defined with `ZMK_MACRO` and similar helpers, inside `#if`
+  blocks, or of a type from a ZMK module are read-only or not listed.
 - **Encoders.** Only the last one can be added or removed, because their order is
   that of the keyboard's encoders.
 - **Generate files** shows exactly what saving would write, without writing it.
@@ -110,6 +118,10 @@ else show(result.error.message); // `document` is unchanged
   **`layers.ts`** needs to move and delete layers. **`layout.ts`** reads layouts.
 - **`entries.ts`** reads and edits combos, conditional layers and the number of
   encoder bindings.
+- **`custom.ts`** does the same for behaviors, macros and `&mt { ... }` blocks, using
+  the types described in `behavior-types.ts`. **`macros.ts`** works on macro steps: ZMK
+  applies `&macro_param_1to1` and the like to the next action, even past other
+  controls, so moving a step takes its parameters along.
 
 `src/github` holds everything about GitHub: requests and commits (`api.ts`), builds
 and firmware (`builds.ts`), opening files (`open.ts`), and the queue. Tests use the

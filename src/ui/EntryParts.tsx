@@ -1,6 +1,10 @@
-import type { KeymapDocument, Layout } from '../core';
+import type { KeymapDocument, Layer, Layout, NumberCell } from '../core';
+import type { LabelContext } from '../editor/labels';
 import { layerIndex, type LayerOption, toggleLayer } from '../editor/layers';
-import { boundsOf, keyStyle } from './Keyboard';
+import { boundsOf, Keyboard, keyStyle } from './Keyboard';
+
+export const positionsOf = (list: readonly NumberCell[]): ReadonlySet<number> =>
+  new Set(list.flatMap(({ value }) => value ?? []));
 
 /** A small picture of the keyboard with some keys highlighted. */
 export function KeyMap({ layout, selected }: { readonly layout: Layout; readonly selected: ReadonlySet<number> }) {
@@ -85,3 +89,48 @@ export const describeLayer = (document: KeymapDocument, options: readonly LayerO
   const index = layerIndex(document, text);
   return options.find((o) => o.index === index)?.name ?? `${text} (not a known layer)`;
 };
+
+/** Choose keys by clicking them. Positions that the layout does not have are listed below it. */
+export function PositionPicker({
+  layout,
+  base,
+  context,
+  value,
+  onChange,
+}: {
+  readonly layout: Layout;
+  readonly base: Layer | undefined;
+  readonly context: LabelContext;
+  readonly value: readonly NumberCell[];
+  readonly onChange: (value: readonly NumberCell[]) => void;
+}) {
+  const outside = value.filter((cell) => cell.value === null || cell.value >= layout.keys.length);
+  const toggle = (key: number): void => {
+    const rest = value.filter((cell) => cell.value !== key);
+    if (rest.length < value.length) return onChange(rest);
+    const at = rest.findIndex((cell) => cell.value !== null && cell.value > key);
+    onChange(rest.toSpliced(at === -1 ? rest.length : at, 0, { text: String(key), value: key }));
+  };
+  return (
+    <>
+      <Keyboard
+        layout={layout}
+        bindings={base?.bindings?.items ?? []}
+        context={context}
+        editable
+        selected={positionsOf(value)}
+        onSelect={toggle}
+      />
+      {outside.length > 0 && (
+        <p>
+          Not on this keyboard layout:{' '}
+          {outside.map((cell) => (
+            <button key={cell.text} type="button" onClick={() => onChange(value.filter((other) => other !== cell))}>
+              Remove {cell.text}
+            </button>
+          ))}
+        </p>
+      )}
+    </>
+  );
+}
