@@ -78,6 +78,7 @@ These rules override the general Beads guidance in this file and in `bd prime`.
 - **Only `npm run issues:export` may write the file.** Do not edit it by hand, use
   `bd export -o` on it, or turn on `bd`'s auto-export: they skip the address replacement.
 - **Never run `bd dolt push`.** It would publish the database, which has the original addresses.
+  `bd` has no remote on purpose. Do not add one or accept its offer to use Git's `origin`.
 - Issue text is public too: leave out tokens, private repository names and other personal details.
 
 ## Build & Test
