@@ -74,6 +74,7 @@ Requires Node 22.12 or later.
 | `npm run lint`      | Lint                                                         |
 | `npm run typecheck` | Type-check                                                   |
 | `npm run generate -- <zmk>` | Rebuild `src/data/zmk-data.json` from a ZMK checkout |
+| `npm run issues:export` | Write the [bd](https://github.com/gastownhall/beads) issues to `.beads/issues.jsonl`, without private email addresses. Commit the file afterwards; `bd import` restores it |
 
 The build uses relative URLs, so `dist/` works under any path. Set `BASE_PATH`
 to force an absolute one. It must be served over HTTP; opening `index.html`
