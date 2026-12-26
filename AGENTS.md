@@ -46,6 +46,28 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
+## Issue copy in the repository
+
+This repository is public, and `.beads/issues.jsonl` is the committed copy of the `bd` issues.
+These rules override the general Beads guidance in this file and in `bd prime`.
+
+- **Keep it up to date.** After creating, changing or closing issues, and always before a commit,
+  run `npm run issues:export`. Include the file when you commit. This is not permission to
+  commit or push: still wait for the user to ask.
+- **Check it for personal email addresses** after every export and again before committing.
+  This must print nothing:
+
+  ```bash
+  grep -noE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+' .beads/issues.jsonl | grep -vE '@users\.noreply\.github\.com$|:git@github\.com$'
+  ```
+
+  If it prints anything, do not commit. Remove the address from the issue, export and check again.
+  Never write the user's personal email address in an issue, a file or a commit message.
+- **Only `npm run issues:export` may write the file.** Do not edit it by hand, use
+  `bd export -o` on it, or turn on `bd`'s auto-export: they skip the address replacement.
+- **Never run `bd dolt push`.** It would publish the database, which has the original addresses.
+- Issue text is public too: leave out tokens, private repository names and other personal details.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:cdcea925 -->
 ## Beads Issue Tracker
 
